@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>FleetPro — Tyre PSI check (test)</title>
+<link rel="icon" type="image/jpeg" href="/v8/logo.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+/* ── Auth Screen ── */
+#auth-screen{
+  position:fixed;inset:0;z-index:1000;
+  background:linear-gradient(135deg,#1A1A2E 0%,#0f2460 100%);
+  display:flex;align-items:center;justify-content:center;
+}
+#auth-screen.hidden{display:none!important}
+.auth-card{
+  background:#fff;border-radius:24px;padding:40px 36px;
+  width:100%;max-width:380px;box-shadow:0 24px 80px rgba(0,0,0,.3);text-align:center;
+}
+.auth-logo{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:24px}
+.auth-logo-name{font-size:1.1rem;font-weight:800;color:#0F172A}
+.auth-logo-sub{font-size:.7rem;color:#6B7280;font-weight:500;letter-spacing:.5px;text-transform:uppercase;margin-top:2px}
+.auth-title{font-size:1.3rem;font-weight:800;color:#0F172A;margin-bottom:6px}
+.auth-sub{font-size:.82rem;color:#6B7280;margin-bottom:28px;line-height:1.6}
+.auth-input{
+  width:100%;padding:13px 16px;border:1.5px solid #E5E7EB;border-radius:12px;
+  font-size:.9rem;font-family:'Inter',sans-serif;color:#111827;outline:none;
+  transition:border-color .15s;margin-bottom:12px;box-sizing:border-box;
+}
+.auth-input:focus{border-color:#E8191C}
+.auth-btn{
+  width:100%;padding:13px;background:#E8191C;color:#fff;border:none;
+  border-radius:12px;font-size:.9rem;font-weight:700;cursor:pointer;
+  font-family:'Inter',sans-serif;transition:background .15s;
+}
+.auth-btn:hover{background:#B01010}
+.auth-btn:disabled{background:#CBD5E1;cursor:not-allowed}
+.auth-msg{font-size:.78rem;margin-top:12px;min-height:18px;line-height:1.5;color:#DC2626}
+.auth-sent{display:none;text-align:center}
+.auth-sent .big-icon{font-size:3rem;margin-bottom:12px}
+.auth-sent h3{font-size:1.1rem;font-weight:800;color:#0F172A;margin-bottom:8px}
+.auth-sent p{font-size:.82rem;color:#6B7280;line-height:1.6}
+.auth-sent .resend{background:none;border:none;color:#E8191C;font-size:.8rem;font-weight:600;cursor:pointer;margin-top:16px;font-family:'Inter',sans-serif}
+
+/* ── Variables ── */
+:root{
+  --brand:#E8191C;--brand-dark:#B01010;
+  --sb-bg:#1A1A2E;--sb-width:260px;--topbar-h:56px;
+  --bg:#F5F6FA;--card:#fff;--border:#E5E7EB;
+  --text:#111827;--muted:#6B7280;
+  --shadow:0 1px 3px rgba(0,0,0,.08);
+  --shadow-md:0 4px 16px rgba(0,0,0,.1);
+  --radius:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+
+/* ── Overlay ── */
+#ov{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:150;backdrop-filter:blur(2px)}
+#ov.show{display:block}
+
+/* ── Sidebar ── */
+#sb{
+  position:fixed;top:0;left:0;bottom:0;width:var(--sb-width);
+  background:var(--sb-bg);z-index:200;
+  transform:translateX(-100%);transition:transform .25s ease;
+  display:flex;flex-direction:column;
+  overflow-y:auto;overflow-x:hidden;
+}
+#sb.open{transform:translateX(0)}
+body.pinned #sb{transform:translateX(0)}
+body.pinned #main{margin-left:var(--sb-width)}
+.sb-header{padding:20px 16px 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.06)}
+.sb-brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+@keyframes morph{0%,100%{border-radius:60% 40% 55% 45%/50% 60% 40% 50%}33%{border-radius:40% 60% 45% 55%/60% 40% 60% 40%}66%{border-radius:55% 45% 60% 40%/40% 55% 45% 60%}}
+.sb-brand-text .t1{font-size:.6rem;font-weight:700;color:rgba(255,255,255,.5);letter-spacing:.5px;text-transform:uppercase}
+.sb-brand-text .t2{font-size:.78rem;font-weight:800;color:#fff;letter-spacing:-.01em}
+.pin-btn{background:none;border:none;cursor:pointer;color:rgba(255,255,255,.35);font-size:.8rem;padding:4px 6px;border-radius:6px;transition:all .15s;display:flex;align-items:center;gap:3px;font-family:inherit}
+.pin-btn:hover{color:#fff;background:rgba(255,255,255,.08)}
+.pin-btn.pinned{color:var(--brand)}
+.sb-section{padding:12px 8px 4px}
+.sb-label{font-size:.6rem;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:rgba(255,255,255,.25);padding:0 8px 8px}
+.sb-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;text-decoration:none;color:rgba(255,255,255,.7);font-size:.82rem;font-weight:500;transition:all .15s;margin-bottom:2px}
+.sb-item:hover{background:rgba(255,255,255,.08);color:#fff}
+.sb-item.active{background:rgba(232,25,28,.18);color:#fff;font-weight:600}
+.sb-item.active .si{color:var(--brand)}
+.si{font-size:1rem;width:20px;text-align:center;flex-shrink:0}
+.sb-spacer{flex:1}
+.sb-footer{padding:12px 16px;border-top:1px solid rgba(255,255,255,.06)}
+.sb-ver{font-size:.65rem;color:rgba(255,255,255,.25);font-weight:500}
+/* ── Topbar ── */
+#topbar{
+  position:sticky;top:0;z-index:100;
+  background:#fff;border-bottom:1px solid var(--border);
+  height:var(--topbar-h);display:flex;align-items:center;
+  padding:0 20px;gap:12px;box-shadow:var(--shadow);
+}
+#hbg{background:none;border:none;cursor:pointer;padding:4px;display:flex;flex-direction:column;gap:4.5px}
+#hbg span{display:block;width:18px;height:2px;background:#374151;border-radius:2px}
+.tb-brand{display:flex;align-items:center;gap:8px;font-size:.82rem;font-weight:700;color:#374151;text-decoration:none}
+.tb-sep{color:#D1D5DB;margin:0 2px}
+.tb-page{font-size:.88rem;font-weight:700;color:#111827}
+.tb-right{margin-left:auto}
+.tb-signout{background:none;border:1px solid #E5E7EB;border-radius:8px;padding:5px 12px;font-size:.72rem;font-weight:600;color:#6B7280;cursor:pointer;font-family:inherit;transition:all .15s;display:none}
+.tb-signout:hover{border-color:#E8191C;color:#E8191C}
+
+/* ── Main ── */
+#main{min-height:100vh;transition:margin-left .25s ease;display:flex;flex-direction:column}
+
+/* ── Footer ── */
+.site-footer{background:var(--sb-bg);color:rgba(255,255,255,.25);padding:28px 20px;text-align:center;font-size:.68rem;line-height:1.8}
+
+
+/* ── Tyre PSI test (30 Nov 2026) ── */
+.wrap{max-width:560px;margin:0 auto;padding:22px 16px 40px;width:100%}
+.title{font-size:1.25rem;font-weight:800;margin-bottom:4px}
+.sub{font-size:.8rem;color:var(--muted);line-height:1.55;margin-bottom:16px}
+.stage{background:#FEF3C7;color:#92400E;border-radius:10px;padding:8px 12px;font-size:.74rem;font-weight:600;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;display:grid;gap:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{font-size:.72rem;font-weight:600;color:#374151;display:grid;gap:5px}
+select,input[type=text]{padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;font-size:.88rem;font-family:inherit;background:#fff}
+.shoot{background:var(--brand);color:#fff;border:none;border-radius:12px;padding:14px;font-size:.95rem;font-weight:700;cursor:pointer;font-family:inherit}
+.shoot:disabled{background:#CBD5E1;cursor:not-allowed}
+#photo{display:none}
+#preview{width:100%;max-height:320px;object-fit:contain;border-radius:12px;background:#EEF0F4;display:none}
+#answer{border-radius:12px;padding:16px;text-align:center;font-weight:700;font-size:1.05rem;display:none;line-height:1.45}
+#answer.READ{background:#E3F6EA;color:#17673F}#answer.READ .psi{font-size:2.2rem;font-weight:900;display:block}
+#answer.RETAKE{background:#FFF1D6;color:#8A5200}#answer.WAIT{background:#EEF2FF;color:#334155;font-weight:600}
+#answer.ERR{background:#FDE4E4;color:#A01C1C;font-weight:600}
+.meta{font-size:.7rem;color:var(--muted);text-align:center;min-height:14px}
+.staging-only{max-width:520px;margin:60px auto;text-align:center;color:var(--muted);font-size:.9rem;line-height:1.6;display:none}
+
+</style>
+</head>
+<body>
+
+<!-- Auth Screen -->
+<div id="auth-screen">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <img src="logo.jpg" width="44" height="44" style="border-radius:10px;object-fit:cover;flex-shrink:0"/>
+      <div>
+        <div class="auth-logo-name">Bounce Daily</div>
+        <div class="auth-logo-sub">FleetPro</div>
+      </div>
+    </div>
+    <div class="auth-title">Sign in to continue</div>
+    <div class="auth-sub">Enter your work email and we'll send a one-click sign-in link.</div>
+    <div id="auth-form">
+      <input id="auth-email" class="auth-input" type="email" placeholder="you@bounceshare.com" autocomplete="email"/>
+      <button id="auth-submit" class="auth-btn" onclick="sendMagicLink()">Send Magic Link</button>
+      <div id="auth-msg" class="auth-msg"></div>
+    </div>
+    <div id="auth-sent" class="auth-sent">
+      <div class="big-icon">📬</div>
+      <h3>Check your inbox</h3>
+      <p>Magic link sent to<br/><b id="auth-sent-email"></b><br/>Click it to sign in — expires in 15 min.</p>
+      <button class="resend" onclick="showAuthForm()">← Use a different email</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- Sidebar overlay + nav -->
+<div id="ov"></div>
+<nav id="sb"></nav>
+
+<!-- Main -->
+<div id="main">
+  <header id="topbar">
+    <button id="hbg" onclick="toggleSidebar()"><span></span><span></span><span></span></button>
+    <a href="./index.html" class="tb-brand">
+      <img src="logo.jpg" width="26" height="26" style="border-radius:6px;object-fit:cover;flex-shrink:0"/>
+      FleetPro
+    </a>
+    <span class="tb-sep">›</span>
+    <span class="tb-page">Tyre PSI check (test)</span>
+    <div class="tb-right">
+      <button id="logout-btn" class="tb-signout" onclick="signOut()">Sign out</button>
+    </div>
+  </header>
+
+  <div id="staging-only" class="staging-only">The Tyre PSI check is a test page and runs on staging only:<br/><a href="https://bounceops.info/v8/tyre-psi-test.html">bounceops.info/v8/tyre-psi-test.html</a></div>
+
+  <div class="wrap" id="psi-app">
+    <div class="title">🛞 Tyre PSI check (test)</div>
+    <div class="sub">Take a photo of the <b>digital</b> tyre gauge. The reader fills in the PSI, or asks for a new photo if it can't read it for sure. Every answer is saved for Shivani to check.</div>
+    <div class="stage">Test page: staging only. The first photo after a quiet spell can take about 30 seconds.</div>
+    <div class="card">
+      <div class="row2">
+        <label>Hub<select id="hub"></select></label>
+        <label>Tyre<select id="tyre"><option value="front">Front</option><option value="rear">Rear</option></select></label>
+      </div>
+      <label>Vehicle number (optional)<input id="vehicle" type="text" placeholder="e.g. KA01AB1234" autocomplete="off" spellcheck="false"/></label>
+      <input id="photo" type="file" accept="image/jpeg,image/*" capture="environment"/>
+      <button class="shoot" id="shoot" onclick="document.getElementById('photo').click()">📷 Take the gauge photo</button>
+      <img id="preview" alt="Gauge photo"/>
+      <div id="answer"></div>
+      <div class="meta" id="meta"></div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    FleetPro v8 · Tyre PSI check (test) · Bounce Fleet Operations<br/>
+    Reader: Shivani's Tyre PSI reader on Google Cloud Run, through the psi-read function · Internal use only
+  </footer>
+</div>
+
+
+<script src="./sidebar.js"></script>
+<script>
+var SB_URL='https://clkfvmmlgwcvntxnolsv.supabase.co';
+var ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNsa2Z2bW1sZ3djdm50eG5vbHN2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NDQ2NTgsImV4cCI6MjA5MDEyMDY1OH0.FA33GFQisWX_hDeGCWqL5yAZmPcuQRdxZX32I23lyoY';
+// storageKey must match all other FleetPro pages so the shared session is found
+var sb=supabase.createClient(SB_URL,ANON_KEY,{auth:{persistSession:true,storageKey:'fleetpro_session',autoRefreshToken:true}});
+var K=ANON_KEY;
+// Test page: staging (bounceops.info) only. On production it shows a pointer and calls nothing.
+var STAGING_OK=location.hostname!=='bounceops.online'&&location.hostname!=='www.bounceops.online';
+var HUBS=["RR Nagar","Bellandur","Gurugram","Hebbal","Hoodi","Indirapuram","Okhla","Rohini","Sakinaka","Yeshwanthpur","Other"];
+var attempt=1,lastKey='',busy=false;
+
+// ── Auth ─────────────────────────────────────────────────────────────────────
+function showAuthScreen(){document.getElementById('auth-screen').classList.remove('hidden');showAuthForm();}
+function hideAuthScreen(){document.getElementById('auth-screen').classList.add('hidden');}
+function showAuthForm(){
+  document.getElementById('auth-form').style.display='block';
+  document.getElementById('auth-sent').style.display='none';
+  document.getElementById('auth-msg').textContent='';
+}
+async function sendMagicLink(){
+  var email=document.getElementById('auth-email').value.trim().toLowerCase();
+  var msg=document.getElementById('auth-msg');
+  var btn=document.getElementById('auth-submit');
+  if(!email){msg.textContent='Please enter your email.';return;}
+  btn.disabled=true;btn.textContent='Sending…';msg.textContent='';
+  if(!/@bounceshare\.com$/.test(email)){
+    var ok=await sb.rpc('is_approved_user',{p_email:email});
+    if(ok.error||ok.data!==true){btn.disabled=false;btn.textContent='Send Magic Link';msg.textContent='This email is not on the FleetPro access list.';return;}
+  }
+  var res=await sb.auth.signInWithOtp({email:email,options:{emailRedirectTo:window.location.origin+window.location.pathname}});
+  btn.disabled=false;btn.textContent='Send Magic Link';
+  if(res.error){msg.textContent=res.error.message;}
+  else{
+    document.getElementById('auth-form').style.display='none';
+    document.getElementById('auth-sent').style.display='block';
+    document.getElementById('auth-sent-email').textContent=email;
+  }
+}
+document.getElementById('auth-email').addEventListener('keydown',function(e){if(e.key==='Enter')sendMagicLink();});
+async function signOut(){await sb.auth.signOut();document.getElementById('logout-btn').style.display='none';showAuthScreen();}
+
+function openPage(){
+  hideAuthScreen();
+  document.getElementById('logout-btn').style.display='block';
+  if(!STAGING_OK){document.getElementById('psi-app').style.display='none';document.getElementById('staging-only').style.display='block';}
+}
+function activateSession(session){
+  K=session.access_token;
+  var isSA=(session.user.app_metadata||{}).is_superadmin===true;
+  if(isSA){openPage();return;}
+  fetch(SB_URL+'/rest/v1/user_groups?select=group_id&user_id=eq.'+session.user.id,
+    {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}})
+    .then(function(r){return r.json();}).then(function(groups){
+      if(!groups||!groups.length){window.location.href='./index.html';return;}
+      var gids=groups.map(function(g){return g.group_id;}).join(',');
+      fetch(SB_URL+'/rest/v1/group_features?select=feature_key&group_id=in.('+gids+')',
+        {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}})
+        .then(function(r){return r.json();}).then(function(features){
+          var f={};(features||[]).forEach(function(ft){f[ft.feature_key]=true;});
+          document.querySelectorAll('[data-feature]').forEach(function(el){if(!f[el.dataset.feature])el.style.display='none';});
+          if(!f['psi-test']){window.location.href='./index.html';return;}   // group "Tyre PSI test"
+          openPage();
+        });
+    }).catch(function(){window.location.href='./index.html';});
+}
+sb.auth.onAuthStateChange(function(event,session){
+  if((event==='SIGNED_IN'||event==='INITIAL_SESSION')&&session){activateSession(session);}
+  else if(event==='INITIAL_SESSION'&&!session){showAuthScreen();}
+  else if(event==='SIGNED_OUT'){showAuthScreen();}
+  else if(event==='TOKEN_REFRESHED'&&session){K=session.access_token;}
+});
+
+// ── Tyre PSI ─────────────────────────────────────────────────────────────────
+(function(){
+  var sel=document.getElementById('hub');
+  HUBS.forEach(function(h){var o=document.createElement('option');o.textContent=h;sel.appendChild(o);});
+  var saved=localStorage.getItem('psi_test_hub');if(saved&&HUBS.indexOf(saved)>=0)sel.value=saved;
+  sel.addEventListener('change',function(){localStorage.setItem('psi_test_hub',sel.value);});
+})();
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function show(cls,html,meta){var a=document.getElementById('answer');a.className=cls;a.innerHTML=html;a.style.display='block';document.getElementById('meta').textContent=meta||'';}
+// iPhone photos can arrive as HEIC: the reader needs JPEG or PNG, so re-encode anything else in the browser.
+function asJpeg(file){
+  if(file.type==='image/jpeg'||file.type==='image/png')return Promise.resolve(file);
+  return createImageBitmap(file).then(function(bmp){
+    var c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;c.getContext('2d').drawImage(bmp,0,0);
+    return new Promise(function(res,rej){c.toBlob(function(b){b?res(b):rej(new Error('could not convert the photo'));},'image/jpeg',0.95);});
+  });
+}
+document.getElementById('photo').addEventListener('change',async function(e){
+  var file=e.target.files[0];e.target.value='';if(!file||busy||!STAGING_OK)return;
+  var hub=document.getElementById('hub').value,tyre=document.getElementById('tyre').value;
+  var vehicle=document.getElementById('vehicle').value.trim().toUpperCase().replace(/\s+/g,'');
+  var key=vehicle+'|'+tyre;if(key!==lastKey){attempt=1;lastKey=key;}
+  var prev=document.getElementById('preview');prev.src=URL.createObjectURL(file);prev.style.display='block';
+  busy=true;var btn=document.getElementById('shoot');btn.disabled=true;
+  show('WAIT','Reading the gauge…','Photo '+attempt+' for this tyre');
+  try{
+    var blob=await asJpeg(file);
+    var q='?hub='+encodeURIComponent(hub)+'&tyre='+encodeURIComponent(tyre)+'&vehicle='+encodeURIComponent(vehicle)+'&attempt='+attempt+'&source=fleetpro-staging-test';
+    var r=await fetch(SB_URL+'/functions/v1/psi-read'+q,{method:'POST',headers:{apikey:ANON_KEY,Authorization:'Bearer '+K,'Content-Type':blob.type||'image/jpeg'},body:blob});
+    var d=await r.json().catch(function(){return{error:'HTTP '+r.status};});
+    if(!r.ok||d.error){show('ERR','Could not read: '+esc(d.error||('HTTP '+r.status)),d.detail?String(d.detail).slice(0,160):'');return;}
+    var meta='Answer in '+d.seconds+' s'+(d.reason?' ('+d.reason+')':'')+(d.saved_id?' · saved #'+d.saved_id:'')+(d.save_error?' · not saved: '+d.save_error:'');
+    if(d.status==='READ'){show('READ','<span class="psi">'+esc(d.psi)+' PSI</span>'+esc(d.message)+' ✔',meta);attempt=1;lastKey='';btn.textContent='📷 Next tyre photo';}
+    else{show('RETAKE',esc(d.message),meta);attempt++;btn.textContent='📷 Take the photo again';}
+  }catch(err){show('ERR','Could not read: '+esc(err.message||err),'');}
+  finally{busy=false;btn.disabled=false;}
+});
+</script>
+
+</body>
+</html>
