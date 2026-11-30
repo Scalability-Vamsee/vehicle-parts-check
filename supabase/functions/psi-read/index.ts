@@ -7,7 +7,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const ORIGINS = ["https://bounceops.info", "https://bounceops.online"];
+const ORIGINS = ["https://www.bounceops.info", "https://bounceops.info", "https://bounceops.online", "https://www.bounceops.online"];
 const MAX_BYTES = 15 * 1024 * 1024;
 
 function cors(origin: string) {
