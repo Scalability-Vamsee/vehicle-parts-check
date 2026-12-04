@@ -550,8 +550,8 @@ function realBundle(){const R=REAL;if(!R._mailCuts){Object.keys(R.config).forEac
     workshop:{hubs:ws.hubs,bikes:ws.bikes,as_of:ws.as_of||''},   // 17 Nov: every bike over 5 days (was the oldest 40)
     board:{week_start:boardWk,hubs:Object.values(hubsAgg).map(h=>({hub:h.hub,techs:h.techs,above:h.above,ppd:h.dp?h.pts/h.dp:0,defect:h.j?100*h.d/h.j:0})),
       techs:cityAll.map(x=>({name:x.name,hub:x.hub,ppd:x.ppd,defect:x.defect}))},
-    sm:(()=>{const p=realSmPerson(R),h=p&&R.sm_hub&&R.sm_hub[p.hub];   // 4 Dec (Shivani): each service manager is scored on their OWN hub; the city score is kept for comparison
-      if(h)return {...h,cityPer:R.sm&&R.sm[PICK_CITY]?R.sm[PICK_CITY].per_sm:null};
+    sm:(()=>{const p=realSmPerson(R),h=p&&R.sm_hub&&R.sm_hub[p.hub];   // 4 Dec (Shivani): each service manager is scored on their OWN hub (5 Dec: no city comparison line)
+      if(h)return h;
       return (R.sm&&R.sm[PICK_CITY])?R.sm[PICK_CITY]:{...sampleOthers().sm,city:PICK_CITY};})(),
     smReal:!!(R.sm&&R.sm[PICK_CITY]),cityCfg:R.config[grpOf(PICK_CITY)],
     roster:R.roster?R.roster.filter(x=>x.city===PICK_CITY).sort((a,z)=>a.role.localeCompare(z.role)||a.hub.localeCompare(z.hub)):null,rosterDays:R.roster_days||'',
@@ -649,7 +649,7 @@ function cityHtml(b){const s=b.sm;const ms=s.metrics.map(m=>({...m,pay:smPay(m)}
   const fmt=(m,v)=>v==null?'—':m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
   const barTxt=(m,v)=>(m.dir==='low'?'≤ ':'≥ ')+fmt(m,v);
   const head=s.hub?`${esc(t('hubT'))} · ${esc(s.hub)}`:`${esc(t('cityT'))} · ${esc(s.city)}`;
-  const intro=s.hub?t('hubP',{h:s.hub,c:s.city,w:s.window})+(s.cityPer!=null?' '+t('hubCmp',{c:s.city,a:rupees(s.cityPer)}):''):t('cityP',{n:s.sms,w:s.window});
+  const intro=s.hub?t('hubP',{h:s.hub,c:s.city,w:s.window}):t('cityP',{n:s.sms,w:s.window});
   return `<div class="card hero"><h3>${head} <span class="tag prov">${esc(t('monthToDate'))}</span></h3>
     <div class="big"><b>${rupees(per)}</b><span>${esc(s.hub?t('perYou'):t('perSm'))} / ₹5,000</span></div>
     <div class="note">${esc(intro)}</div>${s.note?`<div class="note" style="margin-top:4px">${esc(s.note)}</div>`:''}</div>
