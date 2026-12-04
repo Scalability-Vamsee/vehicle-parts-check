@@ -335,6 +335,8 @@ Object.assign(T.en,{noneAboveMonth:'No technician above target this month yet.'}
 Object.assign(T.hi,{noneAboveMonth:'इस महीने अभी कोई टेक्नीशियन टारगेट से ऊपर नहीं।'});
 Object.assign(T.en,{tab_smcalc:'How it is calculated',
   sc1:'Who gets it',sc1p:'Every service manager of the city gets the same amount: the city score. Counted: {w}. Service managers in {c}: {n}.',
+  sc1pHub:'Each service manager is scored on their own hub ({h}): the 5 measures of this hub, against the {c} bars. Counted: {w}. Two service managers of the same hub get the same amount.',
+  hubT:'Hub scorecard',perYou:'for you',hubP:'Scored on your hub ({h}) only: its 5 measures against the {c} November bars. Weeks counted: {w}.',hubCmp:'For comparison, the city score saved earlier: {a}.',
   sc2:'Five measures, ₹0 / ₹500 / ₹1,000 each',sc2p:'Each measure has two bars. Reach the first bar: ₹500. Reach the second bar: ₹1,000. Highest possible: ₹5,000 a month.',
   sc_B1:'Of the job cards billed in the city, the share where the same bike came back for repair within 7 days. ₹500 bar = the city\'s own rate of the last 4 weeks (whole %); ₹1,000 bar = 1 point better.',
   sc_B2:'Every night at 23:59 we count the bikes still in the workshop and how many days each has been there. P90 = 9 out of 10 bikes have been there for less than this. The month is the average of the nights. ₹500 bar = the last 4 weeks\' average (whole days, rounded down); ₹1,000 bar = 20% less, and the oldest bikes (P98) also under their bar.',
@@ -345,6 +347,8 @@ Object.assign(T.en,{tab_smcalc:'How it is calculated',
   sc4:'When it is final',sc4p:'Bars are set at the start of the month from the last 4 weeks. During the month the numbers change every day. The month is final after its last week ends and the 7 days for repeat repairs have passed.'});
 Object.assign(T.hi,{tab_smcalc:'हिसाब कैसे बनता है',
   sc1:'किसे मिलता है',sc1p:'शहर के हर सर्विस मैनेजर को एक जैसी रकम मिलती है: शहर का स्कोर। गिनती: {w}। {c} में सर्विस मैनेजर: {n}।',
+  sc1pHub:'हर सर्विस मैनेजर का स्कोर उसके अपने हब ({h}) से बनता है: इस हब के 5 पैमाने, {c} के बार पर। गिनती: {w}। एक ही हब के दो सर्विस मैनेजर को एक जैसी रकम।',
+  hubT:'हब स्कोरकार्ड',perYou:'आपके लिए',hubP:'सिर्फ़ आपके हब ({h}) पर स्कोर: इसके 5 पैमाने, {c} के नवंबर बार पर। गिने गए हफ़्ते: {w}।',hubCmp:'तुलना के लिए, पहले सेव किया शहर का स्कोर: {a}।',
   sc2:'पाँच पैमाने, हर एक ₹0 / ₹500 / ₹1,000',sc2p:'हर पैमाने के दो बार हैं। पहला बार पार: ₹500। दूसरा बार पार: ₹1,000। ज़्यादा से ज़्यादा: ₹5,000 महीना।',
   sc_B1:'शहर में बिल हुए जॉब कार्ड में से, जिनकी वही बाइक 7 दिन के अंदर फिर रिपेयर के लिए आई, उनका हिस्सा। ₹500 बार = पिछले 4 हफ़्तों का शहर का अपना रेट (पूरा %); ₹1,000 बार = 1 पॉइंट बेहतर।',
   sc_B2:'हर रात 23:59 पर वर्कशॉप में खड़ी बाइक और हर बाइक कितने दिन से है, यह गिना जाता है। P90 = 10 में से 9 बाइक इससे कम दिन से हैं। महीना = रातों का औसत। ₹500 बार = पिछले 4 हफ़्तों का औसत (पूरे दिन, नीचे की ओर); ₹1,000 बार = 20% कम, और सबसे पुरानी बाइक (P98) भी अपने बार के अंदर।',
@@ -544,15 +548,20 @@ function realBundle(){const R=REAL;if(!R._mailCuts){Object.keys(R.config).forEac
     workshop:{hubs:ws.hubs,bikes:ws.bikes,as_of:ws.as_of||''},   // 17 Nov: every bike over 5 days (was the oldest 40)
     board:{week_start:boardWk,hubs:Object.values(hubsAgg).map(h=>({hub:h.hub,techs:h.techs,above:h.above,ppd:h.dp?h.pts/h.dp:0,defect:h.j?100*h.d/h.j:0})),
       techs:cityAll.map(x=>({name:x.name,hub:x.hub,ppd:x.ppd,defect:x.defect}))},
-    sm:(R.sm&&R.sm[PICK_CITY])?R.sm[PICK_CITY]:{...sampleOthers().sm,city:PICK_CITY},smReal:!!(R.sm&&R.sm[PICK_CITY]),cityCfg:R.config[grpOf(PICK_CITY)],
+    sm:(()=>{const p=realSmPerson(R),h=p&&R.sm_hub&&R.sm_hub[p.hub];   // 4 Dec (Shivani): each service manager is scored on their OWN hub; the city score is kept for comparison
+      if(h)return {...h,cityPer:R.sm&&R.sm[PICK_CITY]?R.sm[PICK_CITY].per_sm:null};
+      return (R.sm&&R.sm[PICK_CITY])?R.sm[PICK_CITY]:{...sampleOthers().sm,city:PICK_CITY};})(),
+    smReal:!!(R.sm&&R.sm[PICK_CITY]),cityCfg:R.config[grpOf(PICK_CITY)],
     roster:R.roster?R.roster.filter(x=>x.city===PICK_CITY).sort((a,z)=>a.role.localeCompare(z.role)||a.hub.localeCompare(z.hub)):null,rosterDays:R.roster_days||'',
     awardsReal:!!R.awards,awardsData:R.awards||null,
-    smPerson:(()=>{if(!R.roster)return null;const sms=R.roster.filter(x=>x.role==='Service manager');
-      if(!PICK_SM||!sms.find(x=>x.name===PICK_SM&&x.city===PICK_CITY)){const f=sms.find(x=>x.city===PICK_CITY);PICK_SM=f?f.name:PICK_SM;}
-      return sms.find(x=>x.name===PICK_SM)||null;})(),
+    smPerson:realSmPerson(R),
     ...realSk(R)};
 }
 /* Store keeper in real mode: picked person, hub from Zimyo; warranty sent / not from the warranty tracker; MSL and scrap not loaded yet. */
+/* The picked service manager (laptop real-data mode); keeps PICK_SM inside the picked city. */
+function realSmPerson(R){if(!R.roster)return null;const sms=R.roster.filter(x=>x.role==='Service manager');
+  if(!PICK_SM||!sms.find(x=>x.name===PICK_SM&&x.city===PICK_CITY)){const f=sms.find(x=>x.city===PICK_CITY);PICK_SM=f?f.name:PICK_SM;}
+  return sms.find(x=>x.name===PICK_SM)||null;}
 function realSk(R){const sks=(R.roster||[]).filter(x=>x.role==='Store keeper');if(!sks.length)return {};
   if(!PICK_SK||!sks.find(x=>x.name===PICK_SK))PICK_SK=sks[0].name;const p=sks.find(x=>x.name===PICK_SK);const mon=R.month;
   const due=c=>c===1?addDays(mon,19):addDays(iso(new Date(D(mon).getFullYear(),D(mon).getMonth()+1,1)),4);
@@ -631,13 +640,15 @@ function top3Html(b){const x=b.top3;
 
 /* Service manager: city scorecard, five metrics, this month's bars; every SM of the city gets the same. */
 function cityHtml(b){const s=b.sm;const ms=s.metrics.map(m=>({...m,pay:smPay(m)}));const per=ms.reduce((a,m)=>a+m.pay,0);
-  const fmt=(m,v)=>m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
+  const fmt=(m,v)=>v==null?'—':m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
   const barTxt=(m,v)=>(m.dir==='low'?'≤ ':'≥ ')+fmt(m,v);
-  return `<div class="card hero"><h3>${esc(t('cityT'))} · ${esc(s.city)} <span class="tag prov">${esc(t('monthToDate'))}</span></h3>
-    <div class="big"><b>${rupees(per)}</b><span>${esc(t('perSm'))} / ₹5,000</span></div>
-    <div class="note">${esc(t('cityP',{n:s.sms,w:s.window}))}</div>${s.note?`<div class="note" style="margin-top:4px">${esc(s.note)}</div>`:''}</div>
+  const head=s.hub?`${esc(t('hubT'))} · ${esc(s.hub)}`:`${esc(t('cityT'))} · ${esc(s.city)}`;
+  const intro=s.hub?t('hubP',{h:s.hub,c:s.city,w:s.window})+(s.cityPer!=null?' '+t('hubCmp',{c:s.city,a:rupees(s.cityPer)}):''):t('cityP',{n:s.sms,w:s.window});
+  return `<div class="card hero"><h3>${head} <span class="tag prov">${esc(t('monthToDate'))}</span></h3>
+    <div class="big"><b>${rupees(per)}</b><span>${esc(s.hub?t('perYou'):t('perSm'))} / ₹5,000</span></div>
+    <div class="note">${esc(intro)}</div>${s.note?`<div class="note" style="margin-top:4px">${esc(s.note)}</div>`:''}</div>
    <div class="card">${ms.map(m=>`<div class="met"><div class="mh"><b>${esc(t('m_'+m.key))}</b><span class="earn ${m.pay?'p':'z'}">${rupees(m.pay)}</span></div>
-     <div class="mv">${esc(fmt(m,m.value))}${m.key==='B2'?` <small style="font-size:.75rem;color:var(--muted);font-weight:600">P98 ${num(m.p98,1)} (≤ ${num(m.p98bar)})</small>`:''}</div>
+     <div class="mv">${esc(fmt(m,m.value))}${m.key==='B2'&&m.p98!=null?` <small style="font-size:.75rem;color:var(--muted);font-weight:600">P98 ${num(m.p98,1)} (≤ ${num(m.p98bar)})</small>`:''}</div>
      <div class="bars"><span class="${m.pay>=500?'hit':''}">₹500: ${esc(barTxt(m,m.s500))}</span><span class="${m.pay>=1000?'hit':''}">₹1,000: ${esc(barTxt(m,m.s1000))}${m.key==='B2'?esc(' + P98 ≤ '+num(m.p98bar)):''}</span></div>
      <div class="note" style="margin-top:4px">${esc(t('mh_'+m.key))}</div></div>`).join('')}</div>`+rosterHtml(b);}
 /* Service manager: how the city amount is worked out, step by step, with this month's numbers (17 Nov, Shivani). Same rules as smPay / 04_sm_scorecard.sql. */
@@ -647,7 +658,7 @@ function smCalcHtml(b){const s=b.sm;const ms=(s.metrics||[]).map(m=>({...m,pay:s
   const one=m=>`<div class="met"><div class="mh"><b>${esc(t('m_'+m.key))}</b><span class="earn ${m.pay?'p':'z'}">${rupees(m.pay)}</span></div>
      <p class="note" style="margin:2px 0 6px">${esc(t('sc_'+m.key))}</p>
      <div class="bars"><span>${esc(t('scThis'))}: <b>${esc(fmt(m,m.value))}</b>${m.key==='B2'&&m.p98!=null?esc(' · P98 '+num(m.p98,1)):''}</span><span class="${m.pay>=500?'hit':''}">₹500: ${esc(bar(m,m.s500))}</span><span class="${m.pay>=1000?'hit':''}">₹1,000: ${esc(bar(m,m.s1000))}${m.key==='B2'?esc(' + P98 ≤ '+num(m.p98bar)):''}</span></div></div>`;
-  return `<div class="card">${stepHtml(1,t('sc1'),t('sc1p',{w:s.window||'',c:s.city,n:s.sms}),'')}</div>
+  return `<div class="card">${stepHtml(1,t('sc1'),s.hub?t('sc1pHub',{w:s.window||'',h:s.hub,c:s.city}):t('sc1p',{w:s.window||'',c:s.city,n:s.sms}),'')}</div>
    <div class="card">${stepHtml(2,t('sc2'),t('sc2p'),ms.map(one).join(''))}</div>
    <div class="card">${stepHtml(3,t('sc3'),t('sc3p'),ms.map(m=>`<div class="sum" style="font-weight:500"><span>${esc(t('m_'+m.key))}</span><span>${rupees(m.pay)}</span></div>`).join('')+`<div class="sum"><span>${esc(t('total'))}</span><span>${rupees(per)} / ₹5,000</span></div>`)}</div>
    <div class="card">${stepHtml(4,t('sc4'),t('sc4p'),s.note?`<p class="note">${esc(s.note)}</p>`:'')}</div>`;}
