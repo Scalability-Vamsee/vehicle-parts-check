@@ -218,7 +218,7 @@ const LOCAL_PREVIEW=['localhost','127.0.0.1'].includes(location.hostname)&&new U
 /* Real data, laptop only: ?demo=1&real=1 on localhost reads v8/_local/real_bundle.json (built from the read-only database login; holds staff names,
    so that folder is git-ignored and never committed). Never active on staging or production. */
 const REAL_LOCAL=LOCAL_PREVIEW&&['1','all','oct','nov'].includes(new URLSearchParams(location.search).get('real'));
-let ADMIN_PEOPLE=null;let IS_ADMIN=false;let SM_CITY='Bangalore';let ZIM=null;
+let ADMIN_PEOPLE=null;let IS_ADMIN=false;let SM_CITY='Bangalore';let SM_HUB=null,SM_HUBS=null;let ZIM=null;
 let REAL=null, PICK_TECH=null, PICK_CITY=null, PICK_SM=null, PICK_SK=null;
 let LANG='en', BUNDLE=null, WEEK=null, TAB='home';
 
@@ -445,7 +445,9 @@ async function loadWeekBundle(){
   // Live (once the tables and 09 functions exist): an admin picks any technician, a technician always gets their own rows.
   const isAdmin=!!(window.FP_FEATURES&&window.FP_FEATURES['incentive-admin']);
   if(isAdmin&&!ADMIN_PEOPLE){const r=await sbClient.rpc('incentive_v2_admin_people');if(r.error)throw r.error;ADMIN_PEOPLE=r.data||[];if(!PICK_TECH&&ADMIN_PEOPLE.length)PICK_TECH=ADMIN_PEOPLE[0].name;}
-  if(ROLE==='sm'){const r=await sbClient.rpc('incentive_v2_sm_bundle',isAdmin?{p_city:SM_CITY}:{});if(r.error)throw r.error;const d=r.data||{};   // service manager view (17 Nov)
+  if(ROLE==='sm'){const r=await sbClient.rpc('incentive_v2_sm_bundle',isAdmin?(SM_HUB?{p_city:SM_CITY,p_hub:SM_HUB}:{p_city:SM_CITY}):{});if(r.error)throw r.error;const d=r.data||{};   // service manager view (17 Nov); 4 Dec: per hub (SQL 30)
+    if(isAdmin&&d.sm_hubs){SM_HUBS=d.sm_hubs;const first=d.sm_hubs.find(x=>x.city===SM_CITY&&x.hub&&x.hub!=='(city)');
+      if(!SM_HUB&&first){SM_HUB=first.hub;return loadWeekBundle();}}   // open the city's first hub, not the old city row
     d.mode='live';if(!d.sm)d.sm={city:isAdmin?SM_CITY:'',sms:0,metrics:[],per_sm:0};d.sm.window=d.sm.window||monthLbl(d.month||incentiveToday());
     d.workshop=d.workshop||{hubs:[],bikes:[]};d.workshop.hubs=d.workshop.hubs||[];d.workshop.bikes=d.workshop.bikes||[];d.board=d.board||{hubs:[],techs:[]};d.board.hubs=d.board.hubs||[];d.board.techs=d.board.techs||[];
     if(!d.top3||!d.top3.cities)d.top3={week_start:d.board.week_start,cities:[]};d.config=d.config||{target:7};return d;}
@@ -600,8 +602,12 @@ function render(){
     else if(REAL.roster){const sms=REAL.roster.filter(x=>x.role==='Service manager');if(!PICK_SM){const f=sms.find(x=>x.city===PICK_CITY);if(f)PICK_SM=f.name;}
       ps.onchange=e=>pickSm(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${sms.filter(x=>x.city===c).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SM?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('')}</optgroup>`).join('');}
     else{ps.onchange=e=>pickCity(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<option ${c===PICK_CITY?'selected':''}>${esc(c)}</option>`).join('');}
-  }else if(liveAdmin&&ROLE==='sm'){ps.style.display='block';ps.onchange=async e=>{SM_CITY=e.target.value;try{BUNDLE=await loadWeekBundle();render();}catch(err){console.error(err);BUNDLE=null;renderNoData('smSoon');}};
-    ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<option ${c===SM_CITY?'selected':''}>${esc(c)}</option>`).join('');
+  }else if(liveAdmin&&ROLE==='sm'){ps.style.display='block';ps.onchange=async e=>{const[c,h]=e.target.value.split('|');SM_CITY=c;SM_HUB=h||null;try{BUNDLE=await loadWeekBundle();render();}catch(err){console.error(err);BUNDLE=null;renderNoData('smSoon');}};
+    // 4 Dec: after SQL 30 the admin picks a hub (each service manager is paid on their own hub); before it, a city as before
+    const hubRows=(SM_HUBS||[]).filter(x=>x.hub&&x.hub!=='(city)');
+    ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const hs=hubRows.filter(x=>x.city===c);
+      return hs.length?`<optgroup label="${esc(c)}">${hs.map(x=>`<option value="${esc(c+'|'+x.hub)}" ${c===SM_CITY&&x.hub===SM_HUB?'selected':''}>${esc(x.hub)}</option>`).join('')}</optgroup>`
+        :`<option value="${esc(c)}" ${c===SM_CITY&&!SM_HUB?'selected':''}>${esc(c)}</option>`;}).join('');
   }else if(b.mode==='live'&&ADMIN_PEOPLE&&ADMIN_PEOPLE.length){ps.style.display='block';
     ps.onchange=async e=>{PICK_TECH=e.target.value;BUNDLE=await loadWeekBundle();WEEK=null;render();if(BUNDLE&&BUNDLE.current)loadWeekAndPrev(BUNDLE.current.week_start);};
     const IMP=inactiveMap()||{};ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${ADMIN_PEOPLE.filter(x=>x.city===c).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)} · ${esc(x.hub||'')}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');
