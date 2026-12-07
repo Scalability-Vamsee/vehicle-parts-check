@@ -331,8 +331,8 @@ T.en.notRecord="Your mobile number / email is not in our records, so you cannot 
 T.en.emEmpty='Please enter your email.';T.hi.emEmpty='कृपया अपना ईमेल डालें।';T.te.emEmpty='దయచేసి మీ ఈమెయిల్ ఎంటర్ చేయండి.';T.ta.emEmpty='தயவுசெய்து உங்கள் மின்னஞ்சலை உள்ளிடுங்கள்.';T.kn.emEmpty='ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇಮೇಲ್ ಹಾಕಿ.';
 T.en.leaderAnon="Current leader of your hub (name hidden)";T.en.leaderLine="{p} points per day present · {d} of their job cards came back within 7 days";T.hi.leaderAnon="आपके हब में अभी सबसे आगे (नाम छुपा है)";T.hi.leaderLine="हाज़िर दिन पर {p} पॉइंट · उनके {d} जॉब कार्ड 7 दिन में वापस आए";T.te.leaderAnon="మీ హబ్‌లో ప్రస్తుత లీడర్ (పేరు దాచబడింది)";T.te.leaderLine="హాజరైన రోజుకు {p} పాయింట్లు · వారి జాబ్ కార్డుల్లో {d} 7 రోజుల్లో తిరిగి వచ్చాయి";T.ta.leaderAnon="உங்கள் ஹப்பில் தற்போதைய முன்னணி (பெயர் மறைக்கப்பட்டது)";T.ta.leaderLine="வந்த நாளுக்கு {p} பாயிண்ட்கள் · அவர்களின் ஜாப் கார்டுகளில் {d} 7 நாளில் திரும்பின";T.kn.leaderAnon="ನಿಮ್ಮ ಹಬ್‌ನಲ್ಲಿ ಈಗಿನ ಮುಂಚೂಣಿ (ಹೆಸರು ಮರೆಮಾಡಲಾಗಿದೆ)";T.kn.leaderLine="ಹಾಜರಾದ ದಿನಕ್ಕೆ {p} ಪಾಯಿಂಟ್ · ಅವರ ಜಾಬ್ ಕಾರ್ಡ್‌ಗಳಲ್ಲಿ {d} 7 ದಿನದಲ್ಲಿ ವಾಪಸ್ ಬಂದಿವೆ";
 /* 17 Nov (Shivani): "How it is calculated" for service managers. English + Hindi; other languages show English until checked. */
-Object.assign(T.en,{noneAboveMonth:'No technician above target this month yet.'});
-Object.assign(T.hi,{noneAboveMonth:'इस महीने अभी कोई टेक्नीशियन टारगेट से ऊपर नहीं।'});
+Object.assign(T.en,{noneAboveMonth:'No technician above target this month yet.',tab_myTechs:'My technicians',bdHubOne:'Your hub',bdTechsOne:'Technicians of your hub'});
+Object.assign(T.hi,{noneAboveMonth:'इस महीने अभी कोई टेक्नीशियन टारगेट से ऊपर नहीं।',tab_myTechs:'मेरे टेक्नीशियन',bdHubOne:'आपका हब',bdTechsOne:'आपके हब के टेक्नीशियन'});
 Object.assign(T.en,{tab_smcalc:'How it is calculated',
   sc1:'Who gets it',sc1p:'Every service manager of the city gets the same amount: the city score. Counted: {w}. Service managers in {c}: {n}.',
   sc1pHub:'Each service manager is scored on their own hub ({h}): the 5 measures of this hub, against the {c} bars. Counted: {w}. One service manager per hub, paid for their own hub only.',
@@ -586,7 +586,10 @@ function skCycle(c,asOf){const met=!!c.no_parts||(!!c.note&&!!c.date&&c.date<=c.
 /* Tabs per role. Who is which role comes from FleetPro permissions: incentive-tech (exists), incentive-admin (exists, can switch role),
    incentive-sm and incentive-sk (NEW keys, need Vamsee's approval). A technician never gets the city or other technicians' detail. */
 const TABS_BY_ROLE={tech:['home','calc','lb','awards'],   /* 20 Nov (Shivani): no Top 3 tab for technicians, it is not in the 5 Nov mail */   // 16 Nov evening (Shivani): Leaderboard like the old FleetPro (live needs 17_leaderboard.sql + Vamsee's yes)
-  sm:['city','smcalc','workshop','board','top3','awards'],sk:['checklist','awards']};
+  sm:['city','smcalc','workshop','board'],sk:['checklist','awards']};   // 7 Dec (Shivani): service managers keep only what they need: scorecard, how calculated, workshop and technicians of their hub
+/* 7 Dec: a service manager scored on a hub sees only that hub in Workshop and My technicians. */
+function smHubOnly(b){const h=b.sm&&b.sm.hub;if(!h)return b;const ws=b.workshop||{hubs:[],bikes:[]},bd=b.board||{hubs:[],techs:[]};
+  return {...b,workshop:{...ws,hubs:(ws.hubs||[]).filter(x=>x.hub===h),bikes:(ws.bikes||[]).filter(x=>x.hub===h)},board:{...bd,hubs:(bd.hubs||[]).filter(x=>x.hub===h),techs:(bd.techs||[]).filter(x=>x.hub===h)}};}
 let ROLE='tech', CAN_SWITCH=false;
 async function setRole(r){ROLE=r;TAB=TABS_BY_ROLE[r][0];if(!LOCAL_PREVIEW&&DATA_MODE==='live'){try{BUNDLE=await loadWeekBundle();}catch(e){console.error(e);BUNDLE=null;renderNoData(r==='sm'?'smSoon':'liveSoon');return;}}render();window.scrollTo({top:0});}
 const monthLbl=s=>D(s).toLocaleDateString(LOCALE[LANG]||'en-IN',{month:'long',year:'numeric'});
@@ -620,12 +623,12 @@ function render(){
   else if(ROLE==='sm'){nm.textContent=b.smPerson?b.smPerson.name:t('role_sm');sub.textContent=(b.smPerson?t('role_sm')+' · '+b.smPerson.hub+' · ':'')+b.sm.city+' · '+monthLbl(b.month);}
   else{nm.textContent=b.skReal?b.skPerson.name:t('role_sk');sub.textContent=(b.skReal?t('role_sk')+' · '+b.skPerson.hub:b.sk.hub)+' · '+monthLbl(b.month);}
   const tabs=TABS_BY_ROLE[ROLE].concat(ROLE==='tech'&&(IS_ADMIN||LOCAL_PREVIEW)?[...(AN_OK||LOCAL_PREVIEW?['analytics']:[]),'zimyo']:[]);if(TAB==='analytics'&&!(AN_OK||LOCAL_PREVIEW))TAB=tabs[0];/* admin only: Analytics (27 Nov), Upload Zimyo */if(!tabs.includes(TAB))TAB=tabs[0];
-  document.getElementById('tabs').innerHTML=tabs.map(x=>`<button class="${x===TAB?'on':''}" onclick="showTab('${x}')">${esc(t('tab_'+x))}</button>`).join('');
+  document.getElementById('tabs').innerHTML=tabs.map(x=>`<button class="${x===TAB?'on':''}" onclick="showTab('${x}')">${esc(t(ROLE==='sm'&&x==='board'?'tab_myTechs':'tab_'+x))}</button>`).join('');
   const weekTab=TAB==='home'||TAB==='calc'||TAB==='lb';/* week dates only on My week (16 Nov) */const all=[b.current,...(b.past||[])].filter(Boolean).sort((x,y)=>x.week_start<y.week_start?-1:1);/* oldest first, this week last (all modes) *//* 26 Nov: the Leaderboard lists every week from 2 Nov (not only the shown technician's weeks) */const lbWeeks=(TAB==='lb'&&b.mode==='live'&&b.current)?(()=>{const a=[];for(let x='2026-11-02';x<=b.current.week_start;x=addDays(x,7))a.push({week_start:x});return a;})():null;const weekList=lbWeeks||all;if(b.current&&(!WEEK||b.mode==='real-local'||!weekList.some(x=>x.week_start===WEEK)))WEEK=b.current.week_start;   // the picked week must exist in this data
   const wk=document.getElementById('weeks');const showWeeks=weekTab&&ROLE==='tech'&&!!b.current;wk.style.display=showWeeks?'flex':'none';
   wk.innerHTML=showWeeks?weekList.map(w=>`<button class="wk ${w.week_start===WEEK?'on':''}" onclick="pickWeek('${w.week_start}')">${w.week_start===b.current.week_start&&b.mode!=='real-local'?esc(t('thisWeek'))+' · '+esc(rangeLbl(w.week_start)):esc(rangeLbl(w.week_start))}</button>`).join(''):'';
   const w=b.current?settle(all.find(x=>x.week_start===WEEK)||b.current,b.config):null;const isCur=!!b.current&&WEEK===b.current.week_start;
-  const V={home:()=>homeHtml(b,w,isCur),calc:()=>calcHtml(b,w,isCur),top3:()=>(b.mode==='live'?top3LiveHtml(b):top3Html(b)),city:()=>cityHtml(b),smcalc:()=>smCalcHtml(b),workshop:()=>workshopHtml(b),board:()=>boardHtml(b),awards:()=>awardsHtml(b),lb:()=>lbHtml(b)+inactiveCard(),checklist:()=>checklistHtml(b),zimyo:()=>zimyoHtml(),analytics:()=>anHtml(b)};
+  const V={home:()=>homeHtml(b,w,isCur),calc:()=>calcHtml(b,w,isCur),top3:()=>(b.mode==='live'?top3LiveHtml(b):top3Html(b)),city:()=>cityHtml(b),smcalc:()=>smCalcHtml(b),workshop:()=>workshopHtml(ROLE==='sm'?smHubOnly(b):b),board:()=>boardHtml(ROLE==='sm'?smHubOnly(b):b),awards:()=>awardsHtml(b),lb:()=>lbHtml(b)+inactiveCard(),checklist:()=>checklistHtml(b),zimyo:()=>zimyoHtml(),analytics:()=>anHtml(b)};
   const stillSample=b.mode==='real-local'&&((TAB==='awards'&&!b.awardsReal)||(TAB==='checklist'&&!b.skReal)||((TAB==='city'||TAB==='smcalc')&&!b.smReal))?`<div class="sample">${esc(t('stillSample'))}</div>`:'';
   const vw=document.getElementById('view');vw.className='v-'+TAB;vw.innerHTML=stillSample+V[TAB]();
   document.getElementById('foot').textContent=t('asOf',{d:dayName(b.as_of)})+' · '+t('updated');
@@ -680,9 +683,9 @@ function workshopHtml(b){const x=b.workshop;const hubs=[...x.hubs].sort((a,c)=>c
    <p class="note">${esc(t('wsNote'))}${x.as_of?esc(' · '+x.as_of+' IST'):''}</p></div>`;}
 
 /* Service manager: own city's hubs and technicians (SM sees own city, approved 5 Nov). */
-function boardHtml(b){const x=b.board;
-  return `<div class="card"><h3>${esc(t('bdHubs'))}${x.week_start?' · '+esc(rangeLbl(x.week_start)):''}</h3><ul class="list">${[...x.hubs].sort((a,c)=>c.ppd-a.ppd).map(h=>`<li><div class="l"><b>${esc(h.hub)}</b><small>${esc(t('bdHub',{a:h.above,n:h.techs,d:pct(h.defect)}))}</small></div><div class="r">${num(h.ppd,1)}<small>${esc(t('ppd'))}</small></div></li>`).join('')}</ul></div>
-   <div class="card"><h3>${esc(t('bdTechs'))}</h3><ul class="list">${[...x.techs].sort((a,c)=>c.ppd-a.ppd).map((r,i)=>`<li><div class="rowl"><span class="rank ${i===0?'r1':''}">${i+1}</span><div class="l"><b>${esc(r.name)}</b><small>${esc(r.hub)} · ${esc(t('defect'))} ${pct(r.defect)}</small></div></div><div class="r ${r.ppd>=b.config.target?'ok':''}">${num(r.ppd,1)}<small>${esc(t('ppd'))}</small></div></li>`).join('')}</ul>
+function boardHtml(b){const x=b.board;const one=ROLE==='sm'&&b.sm&&b.sm.hub;   // 7 Dec: a service manager sees their own hub only
+  return `<div class="card"><h3>${esc(t(one?'bdHubOne':'bdHubs'))}${x.week_start?' · '+esc(rangeLbl(x.week_start)):''}</h3><ul class="list">${[...x.hubs].sort((a,c)=>c.ppd-a.ppd).map(h=>`<li><div class="l"><b>${esc(h.hub)}</b><small>${esc(t('bdHub',{a:h.above,n:h.techs,d:pct(h.defect)}))}</small></div><div class="r">${num(h.ppd,1)}<small>${esc(t('ppd'))}</small></div></li>`).join('')}</ul></div>
+   <div class="card"><h3>${esc(t(one?'bdTechsOne':'bdTechs'))}</h3><ul class="list">${[...x.techs].sort((a,c)=>c.ppd-a.ppd).map((r,i)=>`<li><div class="rowl"><span class="rank ${i===0?'r1':''}">${i+1}</span><div class="l"><b>${esc(r.name)}</b><small>${esc(r.hub)} · ${esc(t('defect'))} ${pct(r.defect)}</small></div></div><div class="r ${r.ppd>=b.config.target?'ok':''}">${num(r.ppd,1)}<small>${esc(t('ppd'))}</small></div></li>`).join('')}</ul>
    <p class="note">${esc(t('bdNote',{t:num((b.cityCfg||b.config).target)}))}</p></div>`;}
 
 /* Store keeper: own hub's weekly checklist (06): MSL, scrap, warranty cycles; this month's money so far. */
