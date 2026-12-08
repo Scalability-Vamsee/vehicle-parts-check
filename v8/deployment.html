@@ -159,6 +159,7 @@ body.pinned #main{margin-left:var(--sb-width)}
 /* tier badge for LS column */
 .bc-tier{display:inline-flex;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700}
 .bc-tier.prime{background:var(--prime-bg);color:var(--prime)}
+.bc-tier.elite{background:var(--elite-bg);color:var(--elite)}
 .bc-tier.standard{background:#F3F4F6;color:#6B7280}
 .bc-rfd{font-size:.62rem;color:var(--muted);margin-left:auto}
 
@@ -673,52 +674,33 @@ function onAllocCityChange(){
   loadAllocList();
 }
 
-/* ── Kanban column definitions ───────────────────────────────────── */
-// Order: LS → HS (Standard) → HSP (Standard) → Prime (HS+HSP) → Elite (HS+HSP)
-// LS: all tiers merged; for LS bikes the "Elite" band is treated as Prime (no Elite tier for LS)
+/* ── Kanban column definitions (v3, 8 Dec 2026) ──────────────────────
+   One column per model type. The tier (Elite / Prime / Standard) is a label on each card, not a column:
+   the rank runs across all tiers of a hub + model. */
 var COLUMNS=[
-  {
-    id:'ls', label:'Low Speed', sub:'Standard · >3k km · LS', cls:'ls',
-    filter:function(b){return b.tier==='Standard'&&modelType(b.model_name,b.bike_model_id)==='ls';},
-    showModelTag:false, showTierBadge:false
-  },
-  {
-    id:'hs', label:'High Speed', sub:'Standard · e1+x', cls:'hs',
-    filter:function(b){return b.tier==='Standard'&&modelType(b.model_name,b.bike_model_id)==='hs';},
-    showModelTag:false, showTierBadge:false
-  },
-  {
-    id:'hsp', label:'HS Pro', sub:'Standard · e1+xPRO', cls:'hsp',
-    filter:function(b){return b.tier==='Standard'&&modelType(b.model_name,b.bike_model_id)==='hsp';},
-    showModelTag:false, showTierBadge:false
-  },
-  {
-    id:'prime', label:'Prime', sub:'0–3k km LS · 200–3k km HS+HSP', cls:'prime',
-    filter:function(b){return b.tier==='Prime';},
-    showModelTag:true, showTierBadge:false   // show model tag since mixed LS+HS+HSP
-  },
-  {
-    id:'elite', label:'Elite', sub:'0–200 km · HS+HSP', cls:'elite',
-    filter:function(b){return b.tier==='Elite';},
-    showModelTag:true, showTierBadge:false
-  },
+  {id:'ls', label:'Low Speed', sub:'LowSpeed · all tiers, one order', cls:'ls',
+    filter:function(b){return modelType(b.model_name,b.bike_model_id)==='ls';}},
+  {id:'hs', label:'High Speed', sub:'e1+x · all tiers, one order', cls:'hs',
+    filter:function(b){return modelType(b.model_name,b.bike_model_id)==='hs';}},
+  {id:'hsp', label:'HS Pro', sub:'e1+xPRO · all tiers, one order', cls:'hsp',
+    filter:function(b){return modelType(b.model_name,b.bike_model_id)==='hsp';}}
 ];
 
-/* ── Order (v2, 8 Dec 2026) ──────────────────────────────────────────
+/* ── Order (v3, 8 Dec 2026, Vamsee) ──────────────────────────────────
    Score = the DMS RFD score (bike.rfd_score), the score the DMS allocates by.
-   One rank per hub + model + tier, for available bikes only (allocated bikes get no rank).
-   Ties (for example new bikes, all at 0): longest in RFD first, then lowest odometer.
+   One rank per hub + model, all tiers together (the tier is only a label); available bikes only (allocated bikes get no rank).
+   Ties: the bike longest in RFD first. Bikes equal on both share the same rank (no other rule).
    Flags are information only; they do not change the order. */
 function isAllocated(b){return !!(b&&b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0);}
 function num(v){if(v==null||v==='')return null;var n=parseFloat(v);return isNaN(n)?null:n;}
 function cmpNullsLast(x,y,desc){if(x===y)return 0;if(x===null)return 1;if(y===null)return -1;return desc?y-x:x-y;}
 function cmpQueue(a,b){
   return cmpNullsLast(num(a.allotment_score),num(b.allotment_score),true)
-      || cmpNullsLast(num(a.rfd_age_days),num(b.rfd_age_days),true)
-      || cmpNullsLast(num(a.current_odo_km),num(b.current_odo_km),false)
-      || String(a.reg_number||'').localeCompare(String(b.reg_number||''));
+      || cmpNullsLast(num(a.rfd_age_days),num(b.rfd_age_days),true);
 }
-function groupKey(b){return (b.hub_name||'')+'|'+b.bike_model_id+'|'+(b.tier||'');}
+// List order only (keeps tied bikes in a steady order on screen); tied bikes still share one rank.
+function cmpDisplay(a,b){return cmpQueue(a,b)||String(a.reg_number||'').localeCompare(String(b.reg_number||''));}
+function groupKey(b){return (b.hub_name||'')+'|'+b.bike_model_id;}
 function rankQueue(data){
   var rows=(data||[]).slice();
   rows.sort(function(a,b){
@@ -726,12 +708,15 @@ function rankQueue(data){
     if(ha!==hb)return ha<hb?-1:1;
     var aa=isAllocated(a),ab=isAllocated(b);
     if(aa!==ab)return aa?1:-1;
-    return cmpQueue(a,b);
+    return cmpDisplay(a,b);
   });
-  var n={};
+  var n={},prev={};
   rows.forEach(function(b){
     if(isAllocated(b)){b.deploy_rank=null;return;}
-    var k=groupKey(b);n[k]=(n[k]||0)+1;b.deploy_rank=n[k];
+    var k=groupKey(b);n[k]=(n[k]||0)+1;
+    var p=prev[k];
+    b.deploy_rank=(p&&cmpQueue(p,b)===0)?p.deploy_rank:n[k];  // like SQL RANK(): equal score and RFD age share a rank
+    prev[k]=b;
   });
   return rows;
 }
@@ -804,11 +789,21 @@ function startAutoRefresh(){
 }
 
 /* ── Kanban render ───────────────────────────────────────────────── */
+// Inside a column: hub, then model, then rank (allocated bikes last)
+function colOrder(a,b){
+  var ha=a.hub_name||'',hb=b.hub_name||'';
+  if(ha!==hb)return ha<hb?-1:1;
+  if(a.bike_model_id!=b.bike_model_id)return num(a.bike_model_id)-num(b.bike_model_id);
+  var aa=isAllocated(a),ab=isAllocated(b);
+  if(aa!==ab)return aa?1:-1;
+  return cmpNullsLast(num(a.deploy_rank),num(b.deploy_rank),false)||cmpDisplay(a,b);
+}
 function renderKanban(data,board,hub){
   var displayData=_inclAlloc?data:data.filter(function(b){return !isAllocated(b);});
   var html='';
   COLUMNS.forEach(function(col){
-    var bikes=displayData.filter(col.filter);
+    var bikes=displayData.filter(col.filter).sort(colOrder);
+    var multiModel=bikes.some(function(x){return x.bike_model_id!=bikes[0].bike_model_id;});
     html+='<div class="kb-col">';
     html+='<div class="kb-col-header '+col.cls+'">';
     html+='<div><div class="kb-col-title">'+col.label+'</div><div class="kb-col-sub">'+col.sub+'</div></div>';
@@ -835,14 +830,11 @@ function renderKanban(data,board,hub){
         }
         html+='<div class="bc-bottom">';
         if(isAlloc){html+='<span style="display:inline-block;margin-right:4px;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700;background:#DBEAFE;color:#1D4ED8">🔵 Allocated</span>';}
-        // LS column: show tier badge (Elite shown as Prime since LS has no Elite)
-        if(col.showTierBadge){
-          var dispTier=(b.tier==='Elite')?'Prime':(b.tier||'Standard');
-          var tierCls=dispTier.toLowerCase();
-          html+='<span class="bc-tier '+tierCls+'">'+esc(dispTier)+'</span>';
-        }
-        // Prime/Elite columns: show model type (HS / HS Pro)
-        if(col.showModelTag)html+=modelTag(mt);
+        // Tier is a label on every card (LS has no Elite band: shown as Prime)
+        var dispTier=(mt==='ls'&&b.tier==='Elite')?'Prime':(b.tier||'Standard');
+        html+='<span class="bc-tier '+dispTier.toLowerCase()+'">'+esc(dispTier)+'</span>';
+        // Two models in one column (e1+x and model 4 in High Speed): name the model
+        if(multiModel)html+='<span class="bc-tag '+mt+'">'+esc(b.bike_model_id==4?'Battery+charger':(b.model_name||''))+'</span>';
         var fc=flagChips(b);if(fc)html+=fc;
         if(rfd!=null)html+='<span class="bc-rfd">'+rfd+'d</span>';
         html+='</div>';
@@ -923,7 +915,8 @@ function openDetail(el){
     +'<button class="ds-close" onclick="closeDetail()">✕</button>';
 
   document.getElementById('ds-grid').innerHTML=
-    dsCell('Rank',alloc?'Allocated':('#'+(b.deploy_rank||'—')+' of '+grp.length),true)
+    dsCell('Rank',alloc?'Allocated':('#'+(b.deploy_rank||'—')+' of '+grp.length
+      +(grp.filter(function(x){return x.deploy_rank===b.deploy_rank;}).length>1?' (tied)':'')),true)
     +dsCell('RFD Age',age!==null?age+'d':'Not known',false)
     +dsCell('Avg km/day',km!==null?km:'No rental yet',false)
     +dsCell('Odometer',fmtOdo(b.current_odo_km),false)
@@ -934,8 +927,8 @@ function openDetail(el){
     dsCell('DMS RFD score',sc!==null?sc.toFixed(3):'Not scored',true)+(alloc?'<div class="ds-note">Allocated: its DMS score stops counting waiting time once blocked, so it is not compared with available bikes. The Allocate tab compares days in RFD instead.</div>':'')
     +dsCell('Top score in this group',top!==null?top.toFixed(3):'—',false)
     +dsCell('Rental Status',esc(b.rental_status||'—'),false)
-    +dsCell('Group',esc((b.hub_name||'')+' · '+(b.model_name||'')+' · '+(b.tier||'')),false)
-    +'<div class="ds-note">Order: highest DMS RFD score first, within hub, model and tier. Ties go to the bike longest in RFD, then the lowest odometer. '
+    +dsCell('Group',esc((b.hub_name||'')+' · '+(b.model_name||'')+' (all tiers)'),false)
+    +'<div class="ds-note">Order: highest DMS RFD score first, within hub and model, all tiers together (the tier is a label). Ties go to the bike longest in RFD; bikes equal on both share a rank. '
     +'Flags (No rental yet, Idle over 15 days, Heavy use over 120 km/day) are information only and do not change the order.</div>';
 
   document.getElementById('detail-modal').classList.add('show');
@@ -980,20 +973,22 @@ function loadAllocList(){
 /* Swap check (v2, 8 Dec 2026). The DMS score of an allocated bike is not comparable with the available bikes' scores:
    by design its waiting-time (FIFO) part stops counting once the bike is blocked, and the DMS refreshes scores only
    about every 6 hours. So scores are not compared. Days in RFD keep counting after allocation, so they are compared:
-   suggest the board's #1 available bike of the same model and tier only if it has waited at least SWAP_MIN_DAYS longer
+   suggest the board's #1 available bike of the same model (v3: all tiers; an Elite or Prime booking only its own tier)
+   only if it has waited at least SWAP_MIN_DAYS longer
    than the allocated bike and is not a heavy-use bike. */
 var SWAP_MIN_DAYS=2;
 function computeRowStatus(cust){
   if(!LAST_QUEUE_DATA||!LAST_QUEUE_DATA.length||LAST_QUEUE_HUB!==cust.hub_name)return null;
   if(!cust.assigned_bike_id)return null;
   var custTier=cust.completed_count===0?'Standard':(cust.tier||'Standard');
+  var premium=custTier==='Elite'||custTier==='Prime';
   var pipelineBikes=LAST_QUEUE_DATA.filter(function(b){
-    return b.bike_model_id==cust.bike_model_id && b.tier===custTier && !isAllocated(b);
+    return b.bike_model_id==cust.bike_model_id && (!premium||b.tier===custTier) && !isAllocated(b);
   });
   var allocEntry=LAST_QUEUE_DATA.filter(function(b){return b.reg_number===cust.assigned_reg;})[0];
   var aAge=allocEntry&&num(allocEntry.rfd_age_days)!==null?num(allocEntry.rfd_age_days):num(cust.assigned_rfd_age_days);
   if(aAge===null||!pipelineBikes.length)return{status:'ok',rec:null,aAge:aAge,gap:null};
-  var best=pipelineBikes[0];            // the board's #1 for this model and tier (rankQueue order)
+  var best=pipelineBikes[0];            // the board's #1 for this model (rankQueue order)
   var bAge=num(best.rfd_age_days);
   var heavy=num(best.avg_km_day)!==null&&num(best.avg_km_day)>120;
   var gap=bAge===null?null:bAge-aAge;
@@ -1131,7 +1126,7 @@ function renderAllocResult(cust,bikes,note,rowStatus){
       html+='</div></div>';
     } else {
       // ── Scenario A: allocation is fine — green confirmation strip (always same structure)
-      var scoreLine='<div style="font-size:.68rem;color:#6B7280;margin-bottom:3px">No available bike of this model and tier has waited '+SWAP_MIN_DAYS+'+ days longer.</div>';
+      var scoreLine='<div style="font-size:.68rem;color:#6B7280;margin-bottom:3px">No available bike of this model'+((cust.tier==='Elite'||cust.tier==='Prime')&&cust.completed_count!==0?' and tier':'')+' has waited '+SWAP_MIN_DAYS+'+ days longer.</div>';
       html+='<div class="confirm-banner">';
       html+='<div style="font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#166534;margin-bottom:8px">✅ Current Allocation is Fine</div>';
       html+='<div style="font-size:1rem;font-weight:800;color:#14532D;margin-bottom:4px">'+esc(assignedReg)+'</div>';
