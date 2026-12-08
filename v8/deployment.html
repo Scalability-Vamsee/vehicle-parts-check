@@ -137,9 +137,6 @@ body.pinned #main{margin-left:var(--sb-width)}
 .bike-card{background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer;transition:all .15s;border:1.5px solid #E5E7EB;position:relative;overflow:hidden}
 .bike-card:hover{box-shadow:0 6px 20px rgba(0,0,0,.12);transform:translateY(-1px)}
 .bike-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:10px 0 0 10px}
-.bike-card.flag-star::before{background:var(--star)}
-.bike-card.flag-over::before{background:var(--over)}
-.bike-card.flag-ok::before{background:#D1FAE5}
 .bike-card.flag-alloc::before{background:#2563EB}
 .bc-top{display:flex;align-items:center;gap:7px;margin-bottom:6px}
 .bc-rank{width:20px;height:20px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:.62rem;font-weight:900;flex-shrink:0}
@@ -150,9 +147,6 @@ body.pinned #main{margin-left:var(--sb-width)}
 .bc-reg{font-size:.88rem;font-weight:800;color:var(--text);letter-spacing:-.01em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bc-bottom{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .bc-flag{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700}
-.bc-flag.star{background:var(--star-bg);color:var(--star)}
-.bc-flag.over{background:var(--over-bg);color:var(--over)}
-.bc-flag.ok{background:var(--ok-bg);color:var(--ok)}
 .bc-flag.alloc{background:rgba(37,99,235,.15);color:#2563EB}
 .bc-tag{display:inline-flex;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700}
 .bc-tag.ls{background:var(--ls-bg);color:var(--ls)}
@@ -193,7 +187,8 @@ body.pinned #main{margin-left:var(--sb-width)}
 
 
 /* ── Pipeline stats strip ────────────────────────────────────────── */
-.pipeline-stats{display:flex;gap:12px;padding:16px 20px 14px;margin-bottom:0}
+.pipeline-stats{display:flex;flex-wrap:nowrap;gap:10px;padding:14px 20px;margin-bottom:0;overflow-x:auto}
+.pipeline-stats .ps-chip{min-width:84px;padding:10px 12px 8px}
 .ps-chip{background:#fff;border:1px solid var(--border);border-top:3px solid transparent;border-radius:10px;padding:12px 20px 10px;display:flex;flex-direction:column;align-items:center;flex:1;box-shadow:var(--shadow)}
 .ps-val{font-size:1.4rem;font-weight:900;line-height:1}
 .ps-label{font-size:.58rem;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-top:3px}
@@ -244,8 +239,6 @@ body.pinned #main{margin-left:var(--sb-width)}
 .rec-metric-label{font-size:.62rem;color:rgba(255,255,255,.4);margin-top:3px}
 .rec-flag{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:.68rem;font-weight:700;margin-left:8px}
 .rec-flag.ok{background:rgba(34,197,94,.2);color:#86EFAC}
-.rec-flag.starvation{background:rgba(220,38,38,.2);color:#FCA5A5}
-.rec-flag.overuse{background:rgba(217,119,6,.2);color:#FCD34D}
 .alt-section{margin-bottom:24px}
 .alt-title{font-size:.72rem;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
 .alt-cards{display:flex;gap:10px;flex-wrap:wrap}
@@ -707,6 +700,33 @@ var COLUMNS=[
   },
 ];
 
+/* ── Order: allotment score only (no Starvation/Overuse grouping) ───── */
+// The cache still carries sort_group/guardrail/deploy_rank from the old logic; ignore them.
+// Sort by hub then score (high first), and re-rank per hub + model + tier (ties share a rank).
+function sortByScore(data){
+  var rows=(data||[]).slice();
+  function sc(b){return b.allotment_score!=null?parseFloat(b.allotment_score):null;}
+  rows.sort(function(a,b){
+    var ha=a.hub_name||'',hb=b.hub_name||'';
+    if(ha!==hb)return ha<hb?-1:1;
+    var sa=sc(a),sb=sc(b);
+    if(sa===sb)return 0;
+    if(sa===null)return 1;
+    if(sb===null)return -1;
+    return sb-sa;
+  });
+  var st={};
+  rows.forEach(function(b){
+    var k=(b.hub_name||'')+'|'+b.bike_model_id+'|'+(b.tier||'');
+    var s=st[k]||(st[k]={n:0,last:undefined,rank:0});
+    var v=sc(b);
+    s.n++;
+    if(s.n===1||v!==s.last){s.rank=s.n;s.last=v;}
+    b.deploy_rank=s.rank;
+  });
+  return rows;
+}
+
 /* ── Load & render queue ─────────────────────────────────────────── */
 function loadQueue(){
   var hub=document.getElementById('hub-select').value;
@@ -721,12 +741,12 @@ function loadQueue(){
 
   var city=document.getElementById('city-select').value;
   var queueFilter=(hub==='all')
-    ? (city?'city=eq.'+encodeURIComponent(city)+'&':'')+'order=hub_name.asc,sort_group.asc,allotment_score.desc.nullslast'
-    : 'hub_name=eq.'+encodeURIComponent(hub)+'&order=sort_group.asc,allotment_score.desc.nullslast';
+    ? (city?'city=eq.'+encodeURIComponent(city)+'&':'')+'order=hub_name.asc,allotment_score.desc.nullslast'
+    : 'hub_name=eq.'+encodeURIComponent(hub)+'&order=allotment_score.desc.nullslast';
   sbGet('deployment_queue_cache', queueFilter)
   .then(function(rfdData){
     document.getElementById('refresh-btn').disabled=false;
-    var data=rfdData||[];
+    var data=sortByScore(rfdData||[]);
 
     if(!data.length){
       var hubLabel=(hub==='all'?'any hub':esc(hub));
@@ -736,13 +756,13 @@ function loadQueue(){
       var statsEl=document.getElementById('pipeline-stats');
       statsEl.innerHTML=
         psChip(0,'Total RFD','var(--text)')+
-        psChip(0,'Starvation','#DC2626')+
-        psChip(0,'Overuse','#D97706')+
-        psChip(0,'Allocated','#2563EB');
+        psChip(0,'Allocated','#2563EB')+
+        psChip('0d','Avg Age','var(--text)')+
+        psChip(0,'≤ 3d','#16A34A')+
+        psChip(0,'4 – 7d','#EA580C')+
+        psChip(0,'> 7d','#DC2626');
       statsEl.style.display='flex';
-      var ageEl=document.getElementById('pipeline-stats-age');
-      ageEl.innerHTML=psChip('0d','Avg Age','var(--text)')+psChip(0,'≤ 1d','#16A34A')+psChip(0,'2 – 3d','#D97706')+psChip(0,'4 – 7d','#EA580C')+psChip(0,'> 7d','#DC2626');
-      ageEl.style.display='flex';
+      document.getElementById('pipeline-stats-age').style.display='none';
       return;
     }
 
@@ -784,15 +804,12 @@ function renderKanban(data,board,hub){
     }else{
       bikes.forEach(function(b){
         var rank=b.deploy_rank||'—';
-        var flag=b.guardrail||'OK';
         var rfd=b.rfd_age_days;
         var mt=modelType(b.model_name,b.bike_model_id);
         var rClass=rank===1||rank==='1'?'r1':rank===2||rank==='2'?'r2':rank===3||rank==='3'?'r3':'rn';
-        var fCls=flag==='STARVATION'?'star':flag==='OVERUSE'?'over':'ok';
-        var fIcon=flag==='STARVATION'?'🔴':flag==='OVERUSE'?'🟡':'🟢';
         var isAlloc=b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0;
         var cardData=encodeURIComponent(JSON.stringify(b));
-        html+='<div class="bike-card flag-'+fCls+'" onclick="openDetail(this)" data-bike="'+esc(cardData)+'">';
+        html+='<div class="bike-card" onclick="openDetail(this)" data-bike="'+esc(cardData)+'">';
         html+='<div class="bc-top">';
         html+='<span class="bc-rank '+rClass+'">'+rank+'</span>';
         html+='<span class="bc-reg">'+esc(b.reg_number||'—')+'</span>';
@@ -801,8 +818,7 @@ function renderKanban(data,board,hub){
           html+='<div style="font-size:.62rem;color:#6B7280;margin-top:2px">📍 '+esc(b.hub_name)+'</div>';
         }
         html+='<div class="bc-bottom">';
-        html+='<span class="bc-flag '+fCls+'">'+fIcon+' '+esc(flag)+'</span>';
-        if(isAlloc){html+='<span style="display:inline-block;margin-left:4px;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700;background:#DBEAFE;color:#1D4ED8">🔵 Allocated</span>';}
+        if(isAlloc){html+='<span style="display:inline-block;margin-right:4px;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700;background:#DBEAFE;color:#1D4ED8">🔵 Allocated</span>';}
         // LS column: show tier badge (Elite shown as Prime since LS has no Elite)
         if(col.showTierBadge){
           var dispTier=(b.tier==='Elite')?'Prime':(b.tier||'Standard');
@@ -828,31 +844,23 @@ function renderStats(data){
   var allocCount=data.filter(isAlloc).length;
   var pool=_inclAlloc?data:data.filter(function(b){return !isAlloc(b);});
   var total=pool.length;
-  var starv=pool.filter(function(b){return b.guardrail==='STARVATION';}).length;
-  var over=pool.filter(function(b){return b.guardrail==='OVERUSE';}).length;
   var rfdSum=pool.reduce(function(s,b){return s+(b.rfd_age_days||0);},0);
   var avgRfd=total?Math.round(rfdSum/total):0;
 
+  // One strip, one line: totals + average age + 3 age buckets.
+  var le3  =pool.filter(function(b){return (b.rfd_age_days||0)<=3;}).length;
+  var d4to7=pool.filter(function(b){var a=b.rfd_age_days||0;return a>3&&a<=7;}).length;
+  var gt7  =pool.filter(function(b){return (b.rfd_age_days||0)>7;}).length;
   var statsEl=document.getElementById('pipeline-stats');
   statsEl.innerHTML=
     psChip(total,_inclAlloc?'Total (all)':'Total RFD','var(--text)')+
-    psChip(starv,'Starvation','#DC2626')+
-    psChip(over,'Overuse','#D97706')+
-    psChip(allocCount,'Allocated','#2563EB');
-  statsEl.style.display='flex';
-
-  var lt1  =pool.filter(function(b){return (b.rfd_age_days||0)<=1;}).length;
-  var d2to3=pool.filter(function(b){var a=b.rfd_age_days||0;return a>1&&a<=3;}).length;
-  var d4to7=pool.filter(function(b){var a=b.rfd_age_days||0;return a>3&&a<=7;}).length;
-  var gt7  =pool.filter(function(b){return (b.rfd_age_days||0)>7;}).length;
-  var ageEl=document.getElementById('pipeline-stats-age');
-  ageEl.innerHTML=
+    psChip(allocCount,'Allocated','#2563EB')+
     psChip(avgRfd+'d','Avg Age','var(--text)')+
-    psChip(lt1,'≤ 1d','#16A34A')+
-    psChip(d2to3,'2 – 3d','#D97706')+
+    psChip(le3,'≤ 3d','#16A34A')+
     psChip(d4to7,'4 – 7d','#EA580C')+
     psChip(gt7,'> 7d','#DC2626');
-  ageEl.style.display='flex';
+  statsEl.style.display='flex';
+  document.getElementById('pipeline-stats-age').style.display='none';
 }
 
 function toggleAllocIncl(){
@@ -878,12 +886,9 @@ function psChip(val,label,color){
 /* ── Detail modal ────────────────────────────────────────────────── */
 function openDetail(el){
   var b=JSON.parse(decodeURIComponent(el.dataset.bike));
-  var flag=b.guardrail||'OK';
   var mt=modelType(b.model_name,b.bike_model_id);
   var mtLabels={ls:'Low Speed',hs:'High Speed',hsp:'HS Pro'};
-  var fCls=flag==='STARVATION'?'star':flag==='OVERUSE'?'over':'ok';
-  var fIcon=flag==='STARVATION'?'🔴':flag==='OVERUSE'?'🟡':'🟢';
-  var scoreColor=flag==='STARVATION'?'#DC2626':flag==='OVERUSE'?'#D97706':'#16A34A';
+  var scoreColor='#16A34A';
   var scorePct=b.allotment_score!=null?Math.round(parseFloat(b.allotment_score)*100):0;
   var tierCls=(b.tier||'').toLowerCase();
   var tierColors={elite:'#7C3AED',prime:'#0369A1',standard:'#059669'};
@@ -894,7 +899,6 @@ function openDetail(el){
     +'<div class="ds-meta">'
     +'<span style="background:'+tc+';color:#fff;padding:3px 10px;border-radius:20px;font-size:.68rem;font-weight:700">'+esc(b.tier||'—')+'</span>'
     +'<span class="bc-tag '+mt+'" style="padding:3px 10px;font-size:.68rem">'+mtLabels[mt]+'</span>'
-    +'<span class="bc-flag '+fCls+'" style="font-size:.68rem">'+fIcon+' '+esc(flag)+'</span>'
     +'</div></div>'
     +'<button class="ds-close" onclick="closeDetail()">✕</button>';
 
@@ -914,7 +918,6 @@ function openDetail(el){
     +'</div>'
     +dsCell('FIFO Score',(b.fifo_score!=null?parseFloat(b.fifo_score).toFixed(3):'—'),false)
     +dsCell('Util Score',(b.util_score!=null?parseFloat(b.util_score).toFixed(3):'—'),false)
-    +dsCell('Sort Group',fmt(b.sort_group),false)
     +dsCell('Rental Status',esc(b.rental_status||'—'),false);
 
   document.getElementById('detail-modal').classList.add('show');
@@ -942,15 +945,15 @@ function loadAllocList(){
     : 'hub_name=eq.'+encodeURIComponent(hub)+'&order=full_name.asc&limit=500';
   var pendingPromise=sbGet('pending_bookings_cache',allocFilter);
   var queueFilter=(hub==='all')
-    ? (city2?'city=eq.'+encodeURIComponent(city2)+'&':'')+'order=hub_name.asc,sort_group.asc,allotment_score.desc.nullslast'
-    : 'hub_name=eq.'+encodeURIComponent(hub)+'&order=sort_group.asc,allotment_score.desc.nullslast';
+    ? (city2?'city=eq.'+encodeURIComponent(city2)+'&':'')+'order=hub_name.asc,allotment_score.desc.nullslast'
+    : 'hub_name=eq.'+encodeURIComponent(hub)+'&order=allotment_score.desc.nullslast';
   var queuePromise=(LAST_QUEUE_HUB===hub)
     ?Promise.resolve(LAST_QUEUE_DATA)
     :sbGet('deployment_queue_cache',queueFilter);
   Promise.all([pendingPromise,queuePromise])
     .then(function(results){
       ALLOC_DATA=results[0]||[];
-      if(LAST_QUEUE_HUB!==hub){LAST_QUEUE_DATA=results[1]||[];LAST_QUEUE_HUB=hub;}
+      if(LAST_QUEUE_HUB!==hub){LAST_QUEUE_DATA=sortByScore(results[1]||[]);LAST_QUEUE_HUB=hub;}
       renderAllocList(ALLOC_DATA);
     })
     .catch(function(err){wrap.innerHTML='<div class="state-box"><div class="icon">⚠️</div><p>Error: '+esc(err.message)+'</p></div>';});
@@ -1067,7 +1070,6 @@ function lookupAndRenderCustomer(cust){
     if(allocEntry&&allocEntry.allotment_score!=null){
       approxScore={
         allotment_score: parseFloat(allocEntry.allotment_score),
-        guardrail:       allocEntry.guardrail||'OK',
         rfd_age_days:    allocEntry.rfd_age_days,
         avg_km_day:      allocEntry.avg_km_day
       };
@@ -1082,7 +1084,6 @@ function renderAllocResult(cust,bikes,note,approxScore){
   var result=document.getElementById('alloc-result');
   var custMT=modelType(cust.booked_model,cust.bike_model_id);
   var rec=bikes[0]||null;
-  var flag=rec?(rec.guardrail||'OK'):'—';
   var html='';
 
   // ── 1. Customer + Booking (always first)
@@ -1103,13 +1104,10 @@ function renderAllocResult(cust,bikes,note,approxScore){
     var aOdo=cust.assigned_odo_km;
     // Determine if a better option exists — only when pipeline is loaded for same hub
     var hasBetter=false;
-    var recScore=0,aScore=0,aGuard='',aGIcon='',recGuardIcon='';
+    var recScore=0,aScore=0;
     if(approxScore&&rec){
       recScore=rec.allotment_score!=null?parseFloat(rec.allotment_score):0;
       aScore=approxScore.allotment_score;
-      aGuard=approxScore.guardrail;
-      aGIcon=aGuard==='STARVATION'?'🔴':aGuard==='OVERUSE'?'🟡':'🟢';
-      recGuardIcon=flag==='STARVATION'?'🔴':flag==='OVERUSE'?'🟡':'🟢';
       hasBetter=recScore>aScore;
     }
     if(hasBetter){
@@ -1120,20 +1118,20 @@ function renderAllocResult(cust,bikes,note,approxScore){
       html+='<div style="background:rgba(0,0,0,.05);border-radius:8px;padding:10px 12px">'
         +'<div style="font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#92400E;margin-bottom:5px">Allocated</div>'
         +'<div style="font-size:.92rem;font-weight:800;color:#451A03">'+esc(assignedReg)+'</div>'
-        +'<div style="font-size:.72rem;color:#78350F;margin-top:3px">'+aGIcon+' '+esc(aGuard)+' · Score <b>'+aScore.toFixed(3)+'</b></div>'
+        +'<div style="font-size:.72rem;color:#78350F;margin-top:3px">Score <b>'+aScore.toFixed(3)+'</b></div>'
         +'<div style="font-size:.68rem;color:#6B7280;margin-top:2px">RFD '+(aRfd!=null?aRfd+'d':'—')+' · '+(aKm!=null?aKm+' km/d':'—')+'</div>'
         +'</div>'
       +'<div style="background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.22);border-radius:8px;padding:10px 12px">'
         +'<div style="font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#166534;margin-bottom:5px">Better Available</div>'
         +'<div style="font-size:.92rem;font-weight:800;color:#14532D">'+esc(rec.reg_number||'—')+'</div>'
-        +'<div style="font-size:.72rem;color:#166534;margin-top:3px">'+recGuardIcon+' '+esc(flag)+' · Score <b>'+recScore.toFixed(3)+'</b> · Rank #'+esc(rec.deploy_rank||'—')+'</div>'
+        +'<div style="font-size:.72rem;color:#166534;margin-top:3px">Score <b>'+recScore.toFixed(3)+'</b> · Rank #'+esc(rec.deploy_rank||'—')+'</div>'
         +'<div style="font-size:.68rem;color:#6B7280;margin-top:2px">RFD '+(rec.rfd_age_days!=null?rec.rfd_age_days+'d':'—')+' · '+(rec.avg_km_day!=null?rec.avg_km_day+' km/d':'—')+'</div>'
         +'</div>';
       html+='</div></div>';
     } else {
       // ── Scenario A: allocation is fine — green confirmation strip (always same structure)
       var scoreLine=approxScore
-        ?('<div style="font-size:.72rem;color:#166534;margin-bottom:3px">'+aGIcon+' '+esc(aGuard)+' · Score <b>'+aScore.toFixed(3)+'</b></div>')
+        ?('<div style="font-size:.72rem;color:#166534;margin-bottom:3px">Score <b>'+aScore.toFixed(3)+'</b></div>')
         :'';
       html+='<div class="confirm-banner">';
       html+='<div style="font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#166534;margin-bottom:8px">✅ Current Allocation is Fine</div>';
