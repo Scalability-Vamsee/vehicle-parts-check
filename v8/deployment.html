@@ -148,6 +148,10 @@ body.pinned #main{margin-left:var(--sb-width)}
 .bc-bottom{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .bc-flag{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700}
 .bc-flag.alloc{background:rgba(37,99,235,.15);color:#2563EB}
+.bc-flag.idle{background:#FEE2E2;color:#B91C1C}
+.bc-flag.heavy{background:#FEF3C7;color:#B45309}
+.bc-flag.new{background:#EDE9FE;color:#6D28D9}
+.ds-note{grid-column:1/-1;font-size:.72rem;color:#6B7280;line-height:1.45;padding:10px 12px;background:#F9FAFB;border-radius:8px}
 .bc-tag{display:inline-flex;padding:2px 6px;border-radius:5px;font-size:.6rem;font-weight:700}
 .bc-tag.ls{background:var(--ls-bg);color:var(--ls)}
 .bc-tag.hs{background:var(--hs-bg);color:var(--hs)}
@@ -700,32 +704,45 @@ var COLUMNS=[
   },
 ];
 
-/* ── Order: allotment score only (no Starvation/Overuse grouping) ───── */
-// The cache still carries sort_group/guardrail/deploy_rank from the old logic; ignore them.
-// Sort by hub then score (high first), and re-rank per hub + model + tier (ties share a rank).
-function sortByScore(data){
+/* ── Order (v2, 8 Dec 2026) ──────────────────────────────────────────
+   Score = the DMS RFD score (bike.rfd_score), the score the DMS allocates by.
+   One rank per hub + model + tier, for available bikes only (allocated bikes get no rank).
+   Ties (for example new bikes, all at 0): longest in RFD first, then lowest odometer.
+   Flags are information only; they do not change the order. */
+function isAllocated(b){return !!(b&&b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0);}
+function num(v){if(v==null||v==='')return null;var n=parseFloat(v);return isNaN(n)?null:n;}
+function cmpNullsLast(x,y,desc){if(x===y)return 0;if(x===null)return 1;if(y===null)return -1;return desc?y-x:x-y;}
+function cmpQueue(a,b){
+  return cmpNullsLast(num(a.allotment_score),num(b.allotment_score),true)
+      || cmpNullsLast(num(a.rfd_age_days),num(b.rfd_age_days),true)
+      || cmpNullsLast(num(a.current_odo_km),num(b.current_odo_km),false)
+      || String(a.reg_number||'').localeCompare(String(b.reg_number||''));
+}
+function groupKey(b){return (b.hub_name||'')+'|'+b.bike_model_id+'|'+(b.tier||'');}
+function rankQueue(data){
   var rows=(data||[]).slice();
-  function sc(b){return b.allotment_score!=null?parseFloat(b.allotment_score):null;}
   rows.sort(function(a,b){
     var ha=a.hub_name||'',hb=b.hub_name||'';
     if(ha!==hb)return ha<hb?-1:1;
-    var sa=sc(a),sb=sc(b);
-    if(sa===sb)return 0;
-    if(sa===null)return 1;
-    if(sb===null)return -1;
-    return sb-sa;
+    var aa=isAllocated(a),ab=isAllocated(b);
+    if(aa!==ab)return aa?1:-1;
+    return cmpQueue(a,b);
   });
-  var st={};
+  var n={};
   rows.forEach(function(b){
-    var k=(b.hub_name||'')+'|'+b.bike_model_id+'|'+(b.tier||'');
-    var s=st[k]||(st[k]={n:0,last:undefined,rank:0});
-    var v=sc(b);
-    s.n++;
-    if(s.n===1||v!==s.last){s.rank=s.n;s.last=v;}
-    b.deploy_rank=s.rank;
+    if(isAllocated(b)){b.deploy_rank=null;return;}
+    var k=groupKey(b);n[k]=(n[k]||0)+1;b.deploy_rank=n[k];
   });
   return rows;
 }
+function bikeFlags(b){
+  var f=[],km=num(b.avg_km_day),age=num(b.rfd_age_days);
+  if(km===null)f.push({cls:'new',txt:'No rental yet',why:'No first rental date, so km/day cannot be worked out (usually a new bike).'});
+  if(age!==null&&age>15)f.push({cls:'idle',txt:'Idle '+age+'d',why:'Ready for deployment for more than 15 days.'});
+  if(km!==null&&km>120)f.push({cls:'heavy',txt:'Heavy use',why:'Averages more than 120 km a day since its first rental.'});
+  return f;
+}
+function flagChips(b){return bikeFlags(b).map(function(f){return '<span class="bc-flag '+f.cls+'" title="'+esc(f.why)+'">'+esc(f.txt)+'</span>';}).join(' ');}
 
 /* ── Load & render queue ─────────────────────────────────────────── */
 function loadQueue(){
@@ -746,7 +763,7 @@ function loadQueue(){
   sbGet('deployment_queue_cache', queueFilter)
   .then(function(rfdData){
     document.getElementById('refresh-btn').disabled=false;
-    var data=sortByScore(rfdData||[]);
+    var data=rankQueue(rfdData||[]);
 
     if(!data.length){
       var hubLabel=(hub==='all'?'any hub':esc(hub));
@@ -788,8 +805,7 @@ function startAutoRefresh(){
 
 /* ── Kanban render ───────────────────────────────────────────────── */
 function renderKanban(data,board,hub){
-  var _isAlloc=function(b){return b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0;};
-  var displayData=_inclAlloc?data:data.filter(function(b){return !_isAlloc(b);});
+  var displayData=_inclAlloc?data:data.filter(function(b){return !isAllocated(b);});
   var html='';
   COLUMNS.forEach(function(col){
     var bikes=displayData.filter(col.filter);
@@ -803,15 +819,15 @@ function renderKanban(data,board,hub){
       html+='<div style="padding:16px 8px;text-align:center;font-size:.72rem;color:#9CA3AF">No bikes</div>';
     }else{
       bikes.forEach(function(b){
-        var rank=b.deploy_rank||'—';
+        var rank=b.deploy_rank||'';
         var rfd=b.rfd_age_days;
         var mt=modelType(b.model_name,b.bike_model_id);
         var rClass=rank===1||rank==='1'?'r1':rank===2||rank==='2'?'r2':rank===3||rank==='3'?'r3':'rn';
-        var isAlloc=b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0;
+        var isAlloc=isAllocated(b);
         var cardData=encodeURIComponent(JSON.stringify(b));
         html+='<div class="bike-card" onclick="openDetail(this)" data-bike="'+esc(cardData)+'">';
         html+='<div class="bc-top">';
-        html+='<span class="bc-rank '+rClass+'">'+rank+'</span>';
+        if(rank)html+='<span class="bc-rank '+rClass+'">'+rank+'</span>';
         html+='<span class="bc-reg">'+esc(b.reg_number||'—')+'</span>';
         html+='</div>';
         if(hub==='all'){
@@ -827,6 +843,7 @@ function renderKanban(data,board,hub){
         }
         // Prime/Elite columns: show model type (HS / HS Pro)
         if(col.showModelTag)html+=modelTag(mt);
+        var fc=flagChips(b);if(fc)html+=fc;
         if(rfd!=null)html+='<span class="bc-rfd">'+rfd+'d</span>';
         html+='</div>';
         html+='</div>';
@@ -840,12 +857,11 @@ function renderKanban(data,board,hub){
 
 function renderStats(data){
   if(!data||!data.length)return;
-  var isAlloc=function(b){return b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0;};
-  var allocCount=data.filter(isAlloc).length;
-  var pool=_inclAlloc?data:data.filter(function(b){return !isAlloc(b);});
+  var allocCount=data.filter(isAllocated).length;
+  var pool=_inclAlloc?data:data.filter(function(b){return !isAllocated(b);});
   var total=pool.length;
-  var rfdSum=pool.reduce(function(s,b){return s+(b.rfd_age_days||0);},0);
-  var avgRfd=total?Math.round(rfdSum/total):0;
+  var known=pool.filter(function(b){return num(b.rfd_age_days)!==null;});
+  var avgRfd=known.length?Math.round(known.reduce(function(s,b){return s+num(b.rfd_age_days);},0)/known.length):0;
 
   // One strip, one line: totals + average age + 3 age buckets.
   var le3  =pool.filter(function(b){return (b.rfd_age_days||0)<=3;}).length;
@@ -888,37 +904,39 @@ function openDetail(el){
   var b=JSON.parse(decodeURIComponent(el.dataset.bike));
   var mt=modelType(b.model_name,b.bike_model_id);
   var mtLabels={ls:'Low Speed',hs:'High Speed',hsp:'HS Pro'};
-  var scoreColor='#16A34A';
-  var scorePct=b.allotment_score!=null?Math.round(parseFloat(b.allotment_score)*100):0;
   var tierCls=(b.tier||'').toLowerCase();
   var tierColors={elite:'#7C3AED',prime:'#0369A1',standard:'#059669'};
   var tc=tierColors[tierCls]||'#6B7280';
+  var alloc=isAllocated(b);
+  var grp=(LAST_QUEUE_DATA||[]).filter(function(x){return groupKey(x)===groupKey(b)&&!isAllocated(x);});
+  var top=grp.length?grp.reduce(function(m,x){var v=num(x.allotment_score);return (v!==null&&(m===null||v>m))?v:m;},null):null;
+  var km=num(b.avg_km_day),age=num(b.rfd_age_days),sc=num(b.allotment_score);
 
   document.getElementById('ds-header').innerHTML=
     '<div style="flex:1"><div class="ds-reg">'+esc(b.reg_number||'—')+'</div>'
     +'<div class="ds-meta">'
     +'<span style="background:'+tc+';color:#fff;padding:3px 10px;border-radius:20px;font-size:.68rem;font-weight:700">'+esc(b.tier||'—')+'</span>'
     +'<span class="bc-tag '+mt+'" style="padding:3px 10px;font-size:.68rem">'+mtLabels[mt]+'</span>'
+    +(alloc?'<span class="bc-flag alloc" style="font-size:.68rem">Allocated</span>':'')
+    +flagChips(b)
     +'</div></div>'
     +'<button class="ds-close" onclick="closeDetail()">✕</button>';
 
   document.getElementById('ds-grid').innerHTML=
-    dsCell('Rank','#'+(b.deploy_rank||'—'),true)
-    +dsCell('RFD Age',(b.rfd_age_days!=null?b.rfd_age_days+'d':'—'),false)
-    +dsCell('Avg km/day',fmt(b.avg_km_day),false)
+    dsCell('Rank',alloc?'Allocated':('#'+(b.deploy_rank||'—')+' of '+grp.length),true)
+    +dsCell('RFD Age',age!==null?age+'d':'Not known',false)
+    +dsCell('Avg km/day',km!==null?km:'No rental yet',false)
     +dsCell('Odometer',fmtOdo(b.current_odo_km),false)
     +dsCell('Model',esc(b.model_name||'—'),false)
     +dsCell('Hub',esc(b.hub_name||'—'),false);
 
   document.getElementById('ds-score-grid').innerHTML=
-    '<div class="ds-cell" style="grid-column:1/-1">'
-    +'<div class="ds-cell-label">Allotment Score</div>'
-    +'<div class="ds-cell-val big" style="color:'+scoreColor+'">'+(b.allotment_score!=null?parseFloat(b.allotment_score).toFixed(3):'—')+'</div>'
-    +'<div class="ds-score-bar"><div class="ds-score-fill" style="width:'+scorePct+'%;background:'+scoreColor+'"></div></div>'
-    +'</div>'
-    +dsCell('FIFO Score',(b.fifo_score!=null?parseFloat(b.fifo_score).toFixed(3):'—'),false)
-    +dsCell('Util Score',(b.util_score!=null?parseFloat(b.util_score).toFixed(3):'—'),false)
-    +dsCell('Rental Status',esc(b.rental_status||'—'),false);
+    dsCell('DMS RFD score',sc!==null?sc.toFixed(3):'Not scored',true)+(alloc?'<div class="ds-note">Allocated: its DMS score stops counting waiting time once blocked, so it is not compared with available bikes. The Allocate tab compares days in RFD instead.</div>':'')
+    +dsCell('Top score in this group',top!==null?top.toFixed(3):'—',false)
+    +dsCell('Rental Status',esc(b.rental_status||'—'),false)
+    +dsCell('Group',esc((b.hub_name||'')+' · '+(b.model_name||'')+' · '+(b.tier||'')),false)
+    +'<div class="ds-note">Order: highest DMS RFD score first, within hub, model and tier. Ties go to the bike longest in RFD, then the lowest odometer. '
+    +'Flags (No rental yet, Idle over 15 days, Heavy use over 120 km/day) are information only and do not change the order.</div>';
 
   document.getElementById('detail-modal').classList.add('show');
 }
@@ -953,29 +971,34 @@ function loadAllocList(){
   Promise.all([pendingPromise,queuePromise])
     .then(function(results){
       ALLOC_DATA=results[0]||[];
-      if(LAST_QUEUE_HUB!==hub){LAST_QUEUE_DATA=sortByScore(results[1]||[]);LAST_QUEUE_HUB=hub;}
+      if(LAST_QUEUE_HUB!==hub){LAST_QUEUE_DATA=rankQueue(results[1]||[]);LAST_QUEUE_HUB=hub;}
       renderAllocList(ALLOC_DATA);
     })
     .catch(function(err){wrap.innerHTML='<div class="state-box"><div class="icon">⚠️</div><p>Error: '+esc(err.message)+'</p></div>';});
 }
 
+/* Swap check (v2, 8 Dec 2026). The DMS score of an allocated bike is not comparable with the available bikes' scores:
+   by design its waiting-time (FIFO) part stops counting once the bike is blocked, and the DMS refreshes scores only
+   about every 6 hours. So scores are not compared. Days in RFD keep counting after allocation, so they are compared:
+   suggest the board's #1 available bike of the same model and tier only if it has waited at least SWAP_MIN_DAYS longer
+   than the allocated bike and is not a heavy-use bike. */
+var SWAP_MIN_DAYS=2;
 function computeRowStatus(cust){
   if(!LAST_QUEUE_DATA||!LAST_QUEUE_DATA.length||LAST_QUEUE_HUB!==cust.hub_name)return null;
-  if(!cust.assigned_bike_id||cust.assigned_rfd_age_days==null)return null;
-  // Best pipeline bike for this customer's model+tier
+  if(!cust.assigned_bike_id)return null;
   var custTier=cust.completed_count===0?'Standard':(cust.tier||'Standard');
   var pipelineBikes=LAST_QUEUE_DATA.filter(function(b){
-    return b.bike_model_id==cust.bike_model_id
-      && b.tier===custTier
-      && !(b.rental_status&&b.rental_status.toLowerCase().indexOf('blocked for booking')===0);
+    return b.bike_model_id==cust.bike_model_id && b.tier===custTier && !isAllocated(b);
   });
-  // Approx score for allocated bike using its peer group
   var allocEntry=LAST_QUEUE_DATA.filter(function(b){return b.reg_number===cust.assigned_reg;})[0];
-  var approxScore=allocEntry&&allocEntry.allotment_score!=null?parseFloat(allocEntry.allotment_score):null;
-  if(approxScore==null||!pipelineBikes.length)return{status:'ok',rec:null};
-  var best=pipelineBikes[0];
-  var bestScore=best.allotment_score!=null?parseFloat(best.allotment_score):0;
-  return{status:bestScore>approxScore?'change':'ok',rec:bestScore>approxScore?best:null};
+  var aAge=allocEntry&&num(allocEntry.rfd_age_days)!==null?num(allocEntry.rfd_age_days):num(cust.assigned_rfd_age_days);
+  if(aAge===null||!pipelineBikes.length)return{status:'ok',rec:null,aAge:aAge,gap:null};
+  var best=pipelineBikes[0];            // the board's #1 for this model and tier (rankQueue order)
+  var bAge=num(best.rfd_age_days);
+  var heavy=num(best.avg_km_day)!==null&&num(best.avg_km_day)>120;
+  var gap=bAge===null?null:bAge-aAge;
+  var change=gap!==null&&gap>=SWAP_MIN_DAYS&&!heavy;
+  return{status:change?'change':'ok',rec:change?best:null,aAge:aAge,gap:gap};
 }
 
 function filterAllocList(){
@@ -1059,28 +1082,12 @@ function selectAllocRow(row,idx){
 function lookupAndRenderCustomer(cust){
   var result=document.getElementById('alloc-result');
   result.classList.add('show');
-  // Use the same in-memory computation as the list — guarantees list/detail consistency
-  var rowStatus=computeRowStatus(cust);
+  var rowStatus=computeRowStatus(cust);          // same check as the list, so list and detail always agree
   var rec=rowStatus?rowStatus.rec:null;
-  // approxScore using same peer-group logic
-  // Use real score from cache (blocked bikes are now in deployment_queue_cache)
-  var approxScore=null;
-  if(cust.assigned_reg&&LAST_QUEUE_DATA&&LAST_QUEUE_DATA.length&&LAST_QUEUE_HUB===cust.hub_name){
-    var allocEntry=LAST_QUEUE_DATA.filter(function(b){return b.reg_number===cust.assigned_reg;})[0];
-    if(allocEntry&&allocEntry.allotment_score!=null){
-      approxScore={
-        allotment_score: parseFloat(allocEntry.allotment_score),
-        rfd_age_days:    allocEntry.rfd_age_days,
-        avg_km_day:      allocEntry.avg_km_day
-      };
-    }
-  }
-  // bikes array: use rec from pipeline if it exists; empty otherwise
-  var bikes=rec?[rec]:[];
-  renderAllocResult(cust,bikes,'Pipeline',approxScore);
+  renderAllocResult(cust,rec?[rec]:[],'Pipeline',rowStatus);
 }
 
-function renderAllocResult(cust,bikes,note,approxScore){
+function renderAllocResult(cust,bikes,note,rowStatus){
   var result=document.getElementById('alloc-result');
   var custMT=modelType(cust.booked_model,cust.bike_model_id);
   var rec=bikes[0]||null;
@@ -1099,40 +1106,32 @@ function renderAllocResult(cust,bikes,note,approxScore){
   // ── 2. Two scenarios only: ⚠️ needs change | ✅ allocation is fine
   if(cust.assigned_bike_id){
     var assignedReg=cust.assigned_reg||('Bike '+cust.assigned_bike_id);
-    var aRfd=cust.assigned_rfd_age_days;
+    var aRfd=rowStatus&&rowStatus.aAge!=null?rowStatus.aAge:cust.assigned_rfd_age_days;
     var aKm=cust.assigned_avg_km_day;
     var aOdo=cust.assigned_odo_km;
-    // Determine if a better option exists — only when pipeline is loaded for same hub
-    var hasBetter=false;
-    var recScore=0,aScore=0;
-    if(approxScore&&rec){
-      recScore=rec.allotment_score!=null?parseFloat(rec.allotment_score):0;
-      aScore=approxScore.allotment_score;
-      hasBetter=recScore>aScore;
-    }
+    // A better option exists only by the waiting-days rule (computeRowStatus); scores are not compared
+    var hasBetter=!!(rowStatus&&rowStatus.status==='change'&&rec);
     if(hasBetter){
       // ── Scenario B: better bike in pipeline — yellow warning strip
       html+='<div class="better-banner">';
-      html+='<div style="font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#92400E;margin-bottom:8px">⚠️ Better Option in Pipeline</div>';
+      html+='<div style="font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#92400E;margin-bottom:8px">⚠️ A bike has waited '+rowStatus.gap+' days longer</div>';
       html+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">';
       html+='<div style="background:rgba(0,0,0,.05);border-radius:8px;padding:10px 12px">'
         +'<div style="font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#92400E;margin-bottom:5px">Allocated</div>'
         +'<div style="font-size:.92rem;font-weight:800;color:#451A03">'+esc(assignedReg)+'</div>'
-        +'<div style="font-size:.72rem;color:#78350F;margin-top:3px">Score <b>'+aScore.toFixed(3)+'</b></div>'
-        +'<div style="font-size:.68rem;color:#6B7280;margin-top:2px">RFD '+(aRfd!=null?aRfd+'d':'—')+' · '+(aKm!=null?aKm+' km/d':'—')+'</div>'
+        +'<div style="font-size:.72rem;color:#78350F;margin-top:3px">In RFD <b>'+(aRfd!=null?aRfd+'d':'—')+'</b></div>'
+        +'<div style="font-size:.68rem;color:#6B7280;margin-top:2px">'+(aKm!=null?aKm+' km/d':'No rental yet')+'</div>'
         +'</div>'
       +'<div style="background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.22);border-radius:8px;padding:10px 12px">'
         +'<div style="font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#166534;margin-bottom:5px">Better Available</div>'
         +'<div style="font-size:.92rem;font-weight:800;color:#14532D">'+esc(rec.reg_number||'—')+'</div>'
-        +'<div style="font-size:.72rem;color:#166534;margin-top:3px">Score <b>'+recScore.toFixed(3)+'</b> · Rank #'+esc(rec.deploy_rank||'—')+'</div>'
-        +'<div style="font-size:.68rem;color:#6B7280;margin-top:2px">RFD '+(rec.rfd_age_days!=null?rec.rfd_age_days+'d':'—')+' · '+(rec.avg_km_day!=null?rec.avg_km_day+' km/d':'—')+'</div>'
+        +'<div style="font-size:.72rem;color:#166534;margin-top:3px">In RFD <b>'+(rec.rfd_age_days!=null?rec.rfd_age_days+'d':'—')+'</b> · Rank #'+esc(rec.deploy_rank||'—')+'</div>'
+        +'<div style="font-size:.68rem;color:#6B7280;margin-top:2px">'+(rec.avg_km_day!=null?rec.avg_km_day+' km/d':'No rental yet')+'</div>'
         +'</div>';
       html+='</div></div>';
     } else {
       // ── Scenario A: allocation is fine — green confirmation strip (always same structure)
-      var scoreLine=approxScore
-        ?('<div style="font-size:.72rem;color:#166534;margin-bottom:3px">Score <b>'+aScore.toFixed(3)+'</b></div>')
-        :'';
+      var scoreLine='<div style="font-size:.68rem;color:#6B7280;margin-bottom:3px">No available bike of this model and tier has waited '+SWAP_MIN_DAYS+'+ days longer.</div>';
       html+='<div class="confirm-banner">';
       html+='<div style="font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#166534;margin-bottom:8px">✅ Current Allocation is Fine</div>';
       html+='<div style="font-size:1rem;font-weight:800;color:#14532D;margin-bottom:4px">'+esc(assignedReg)+'</div>';
