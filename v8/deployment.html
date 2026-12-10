@@ -789,13 +789,15 @@ function startAutoRefresh(){
 }
 
 /* ── Kanban render ───────────────────────────────────────────────── */
-// Inside a column: hub, then model, then rank (allocated bikes last)
+// Inside a column: hub, then model; allocated bikes first (10 Dec 2026, Vamsee: they are the ones going out now),
+// longest in RFD first; then available bikes by rank. Allocated bikes still get no rank number.
 function colOrder(a,b){
   var ha=a.hub_name||'',hb=b.hub_name||'';
   if(ha!==hb)return ha<hb?-1:1;
   if(a.bike_model_id!=b.bike_model_id)return num(a.bike_model_id)-num(b.bike_model_id);
   var aa=isAllocated(a),ab=isAllocated(b);
-  if(aa!==ab)return aa?1:-1;
+  if(aa!==ab)return aa?-1:1;
+  if(aa)return cmpNullsLast(num(a.rfd_age_days),num(b.rfd_age_days),true)||String(a.reg_number||'').localeCompare(String(b.reg_number||''));
   return cmpNullsLast(num(a.deploy_rank),num(b.deploy_rank),false)||cmpDisplay(a,b);
 }
 function renderKanban(data,board,hub){
