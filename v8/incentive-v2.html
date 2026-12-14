@@ -662,7 +662,7 @@ function cityHtml(b){const s=b.sm;const ms=s.metrics.map(m=>({...m,pay:smPay(m)}
   const barTxt=(m,v)=>(m.dir==='low'?'≤ ':'≥ ')+fmt(m,v);
   const head=s.hub?`${esc(t('hubT'))} · ${esc(s.hub)}`:`${esc(t('cityT'))} · ${esc(s.city)}`;
   const intro=s.hub?t('hubP',{h:s.hub,c:s.city,w:s.window}):t('cityP',{n:s.sms,w:s.window});
-  return `<div class="card hero"><h3>${head} <span class="tag prov">${esc(t('monthToDate'))}</span></h3>
+  return `<div class="card hero"><h3>${head} ${s.provisional===false?`<span class="tag final">${esc(t('final'))}</span>`:`<span class="tag prov">${esc(t('monthToDate'))}</span>`}</h3>
     <div class="big"><b>${rupees(per)}</b><span>${esc(s.hub?t('perYou'):t('perSm'))} / ₹5,000</span></div>
     <div class="note">${esc(intro)}</div>${s.note?`<div class="note" style="margin-top:4px">${esc(s.note)}</div>`:''}</div>
    <div class="card">${ms.map(m=>`<div class="met"><div class="mh"><b>${esc(t('m_'+m.key))}</b><span class="earn ${m.pay?'p':'z'}">${rupees(m.pay)}</span></div>
