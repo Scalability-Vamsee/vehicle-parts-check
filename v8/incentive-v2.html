@@ -623,7 +623,8 @@ function render(){
   if(CAN_SWITCH||liveAdmin)document.getElementById('role-sel').innerHTML=(liveAdmin?['tech','sm']:['tech','sm','sk']).map(r=>`<option value="${r}" ${r===ROLE?'selected':''}>${esc(t('role_'+r))}</option>`).join('');
   const nm=document.getElementById('who-name'),sub=document.getElementById('who-sub');
   {/* 14 Dec (Shivani): visible 'data updated up to' line for everyone: the latest day in the data shown (job cards billed and Zimyo days) */
-   const du=document.getElementById('data-upto');const ds=[...(b.days||[]).map(x=>x.d),...(b.jcs||[]).map(j=>j.billed_date)].filter(Boolean).sort();
+   const du=document.getElementById('data-upto');const pre=((b.tech&&b.tech.display_name)||'')+'|';   /* 14 Dec: also the loaded past weeks, so a Monday with an empty week still shows the date */
+   const ds=[...(b.days||[]).map(x=>x.d),...(b.jcs||[]).map(j=>j.billed_date),...Object.entries(WEEK_DETAIL).filter(([k])=>k.startsWith(pre)).flatMap(([k,v])=>[...(v.days||[]).map(x=>x.d),...(v.jcs||[]).map(j=>j.billed_date)])].filter(Boolean).sort();
    const last=ds.length?ds[ds.length-1]:null;du.textContent=last?t('dataUpto',{d:dayName(last)}):'';du.style.display=last?'block':'none';
    /* 14 Dec: exact time of the last update when incentive_v2_last_update() exists (sql/incentive_v9/25_last_update_time.sql) */
    if(LAST_UPD&&LAST_UPD.updated_at){const ts=new Date(LAST_UPD.updated_at).toLocaleString(LOCALE[LANG]||'en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'});du.textContent=t('updatedOn',{t:ts});du.style.display='block';}}
