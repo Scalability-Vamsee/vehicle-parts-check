@@ -629,7 +629,8 @@ function render(){
    /* 14 Dec: exact time of the last update when incentive_v2_last_update() exists (sql/incentive_v9/25_last_update_time.sql) */
    if(LAST_UPD&&LAST_UPD.updated_at){const ts=new Date(LAST_UPD.updated_at).toLocaleString(LOCALE[LANG]||'en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'});du.textContent=t('updatedOn',{t:ts});du.style.display='block';}}
   if(ROLE==='tech'){nm.textContent=b.tech.display_name;sub.textContent=b.tech.hub+' · '+b.tech.city+' · '+t('target')+' '+num(targetFor(b.tech.city,(b.current&&b.current.week_start)||'')??b.config.target)+' '+t('pts')+' '+t('perDay');}
-  else if(ROLE==='sm'){nm.textContent=b.smPerson?b.smPerson.name:t('role_sm');sub.textContent=(b.smPerson?t('role_sm')+' · '+b.smPerson.hub+' · ':'')+b.sm.city+' · '+monthLbl(b.month);}
+  else if(ROLE==='sm'){const pn=b.smPerson?b.smPerson.name:(b.sm&&b.sm.name)||'',ph=b.smPerson?b.smPerson.hub:(b.sm&&b.sm.hub)||'';   // 15 Dec: live name from the function (SQL 31)
+    nm.textContent=pn||t('role_sm');sub.textContent=(pn||ph?t('role_sm')+' · '+(ph?ph+' · ':''):'')+b.sm.city+' · '+monthLbl(b.month);}
   else{nm.textContent=b.skReal?b.skPerson.name:t('role_sk');sub.textContent=(b.skReal?t('role_sk')+' · '+b.skPerson.hub:b.sk.hub)+' · '+monthLbl(b.month);}
   const tabs=TABS_BY_ROLE[ROLE].concat(ROLE==='tech'&&(IS_ADMIN||LOCAL_PREVIEW)?[...(AN_OK||LOCAL_PREVIEW?['analytics']:[]),'zimyo']:[]);if(TAB==='analytics'&&!(AN_OK||LOCAL_PREVIEW))TAB=tabs[0];/* admin only: Analytics (27 Nov), Upload Zimyo */if(!tabs.includes(TAB))TAB=tabs[0];
   document.getElementById('tabs').innerHTML=tabs.map(x=>`<button class="${x===TAB?'on':''}" onclick="showTab('${x}')">${esc(t(ROLE==='sm'&&x==='board'?'tab_myTechs':'tab_'+x))}</button>`).join('');
