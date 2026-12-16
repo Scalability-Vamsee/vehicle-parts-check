@@ -11,6 +11,12 @@
  * v9 (2026-12-16, task 15 plate change): each blocked plate's other plate(s) from vehicle_plate_map
  *   are inserted too (same police station and city), so every plate-based check blocks the bike
  *   under its old or new plate. If the map lookup fails, only the Sheet plates are written.
+ * v10 (2026-12-16): the Sheet header changed on about 29 Oct 2026 from "Vehicle no, police station,
+ *   city" to "reg_number, city_name, status, Station, Case type, days", so no plate column was found
+ *   and every run since 29 Oct failed with "No valid rows parsed from sheet" (table frozen at the
+ *   45 rows of 28 Oct). Header detection now accepts both layouts; plates are normalised (upper-case
+ *   letters and digits) and de-duplicated; when Station is empty the status (Landlord / Parking) is
+ *   kept in police_station so the reason stays visible.
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -157,22 +163,35 @@ Deno.serve(async (_req) => {
       })
     }
 
-    // Expect columns: Vehicle no, police station, city
+    // Columns: old layout "Vehicle no, police station, city";
+    // since about 29 Oct 2026 "reg_number, city_name, status, Station, Case type, days" (v10).
     const headers = parseCSVLine(lines[0]).map(h => h.toLowerCase().trim())
-    const regIdx    = headers.findIndex(h => h.includes('vehicle'))
-    const psIdx     = headers.findIndex(h => h.includes('police'))
+    const regIdx    = headers.findIndex(h => h.includes('vehicle') || h.startsWith('reg'))
+    const psIdx     = headers.findIndex(h => h.includes('police') || h.includes('station'))
     const cityIdx   = headers.findIndex(h => h.includes('city'))
+    const statusIdx = headers.findIndex(h => h === 'status')
+    if (regIdx < 0) {
+      const msg = `No plate column in sheet header: ${headers.join(', ').slice(0, 200)}`
+      await writeHeartbeat(sb, 'failure', Date.now() - t0, 0, msg)
+      return new Response(JSON.stringify({ ok: false, warn: msg, kept_existing: true }), {
+        headers: { 'Content-Type': 'application/json' }
+      })
+    }
 
     const now = new Date().toISOString()
     const rows: Array<{ reg_number: string; police_station: string | null; city: string | null; synced_at: string }> = []
 
+    const sheetSeen = new Set<string>()
     for (const line of lines.slice(1)) {
       const cols = parseCSVLine(line)
-      const regNumber = regIdx >= 0 ? cols[regIdx]?.trim().toUpperCase() : null
-      if (!regNumber) continue
+      const regNumber = normPlate(cols[regIdx])
+      if (regNumber.length < 4 || sheetSeen.has(regNumber)) continue
+      sheetSeen.add(regNumber)
+      const station = psIdx >= 0 ? (cols[psIdx]?.trim() || '') : ''
+      const status  = statusIdx >= 0 ? (cols[statusIdx]?.trim() || '') : ''
       rows.push({
         reg_number:     regNumber,
-        police_station: psIdx >= 0   ? (cols[psIdx]?.trim() || null)   : null,
+        police_station: station || (status && status.toLowerCase() !== 'police station' ? status : '') || null,
         city:           cityIdx >= 0  ? (cols[cityIdx]?.trim() || null) : null,
         synced_at:      now
       })
