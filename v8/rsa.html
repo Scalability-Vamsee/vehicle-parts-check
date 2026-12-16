@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Inter',sans-serif;background:#F8FAFC;color:#1E293B;height:100vh;display:flex;flex-direction:column;overflow:hidden}
@@ -854,19 +855,34 @@ async function fetchLiveGps(regNums){
   if(!regNums||!regNums.length)return;
   _liveGpsMap={};
   var unique=[...new Set(regNums.filter(Boolean))];
+  // Task 15 (Dec 2026): the ticket may carry the bike's old (BLRBD/NCRBD/HYDBD) plate while the
+  // location feed has the new KA plate. Look up by chassis through vehicle_plate_map (plates.js),
+  // plate as the fallback. _liveGpsMap stays keyed by the ticket plate.
+  var pix=await FPPlates.resolve(unique,{url:SB_URL,anon:ANON_KEY,token:K});
+  var chs=[...new Set(pix.list.map(function(v){return v.chassis;}).filter(Boolean))];
+  var byReg={},byCh={};
+  function keep(r){if(r.lat==null||r.lng==null)return;var o={lat:+r.lat,lng:+r.lng,ts:r.baas_location_time||r.intellicar_location_time||null,src:r.best_source||'baas'};if(r.reg_number)byReg[r.reg_number]=o;if(r.chassis_number)byCh[r.chassis_number]=o;}
+  var sel='&select=chassis_number,reg_number,lat,lng,baas_location_time,intellicar_location_time,best_source';
   // Batch in chunks of 200 (IN filter limit)
   for(var i=0;i<unique.length;i+=200){
     var batch=unique.slice(i,i+200);
-    var q='reg_number=in.('+batch.map(function(r){return encodeURIComponent(r);}).join(',')+')'
-      +'&select=reg_number,lat,lng,baas_location_time,intellicar_location_time,best_source';
+    var q='reg_number=in.('+batch.map(function(r){return encodeURIComponent(r);}).join(',')+')'+sel;
     try{
       var res=await fetch(SB_URL+'/rest/v1/bike_location_cache?'+q,{headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}});
-      if(res.ok){
-        var rows=await res.json();
-        rows.forEach(function(r){if(r.lat!=null&&r.lng!=null)_liveGpsMap[r.reg_number]={lat:+r.lat,lng:+r.lng,ts:r.baas_location_time||r.intellicar_location_time||null,src:r.best_source||'baas'};});
-      }
+      if(res.ok){(await res.json()).forEach(keep);}
     }catch(e){}
   }
+  for(var j=0;j<chs.length;j+=200){
+    try{
+      var res2=await fetch(SB_URL+'/rest/v1/bike_location_cache?chassis_number=in.'+FPPlates.inList(chs.slice(j,j+200))+sel,{headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}});
+      if(res2.ok){(await res2.json()).forEach(keep);}
+    }catch(e){}
+  }
+  unique.forEach(function(p){
+    var v=pix.of(p);
+    var g=(v&&v.chassis&&byCh[v.chassis])||byReg[p]||(v&&v.plates.map(function(x){return byReg[x];}).filter(Boolean)[0]);
+    if(g)_liveGpsMap[p]=g;
+  });
 }
 
 function applyGpsMode(){
@@ -1201,12 +1217,16 @@ function flashStatus(status, color){
   setTimeout(function(){leafMap.removeLayer(flashGroup);},5000);
 }
 
+// Task 15: searches also match the bike's other plate and its chassis (plates.js)
+var RSA_PLATES=FPPlates.filterSet(function(){return {url:SB_URL,anon:ANON_KEY,token:K};},function(){searchZoom();if(_tspQuery)renderTspPanel();});
 function searchZoom(){
   var q=(document.getElementById('search-input').value||'').trim().toLowerCase();
   if(!q)return;
+  var pix=typeof RSA_PLATES==='function'?RSA_PLATES(q):null;
   var match=(_filtered.length?_filtered:_all).find(function(t){
     return (t.reg_number||'').toLowerCase().includes(q)||
-           (t.ticket_number||'').toLowerCase().includes(q);
+           (t.ticket_number||'').toLowerCase().includes(q)||
+           (pix&&pix.hit(t.reg_number));
   });
   if(!match)return;
   // Open popup (Leaflet auto-pans to keep it in view without forced zoom)
@@ -1565,10 +1585,12 @@ function renderTspPanel(){
 
   // Panel search filter
   if(_tspQuery){
+    var tpix=typeof RSA_PLATES==='function'?RSA_PLATES(_tspQuery):null;
     tickets=tickets.filter(function(t){
       return (t.ticket_number||'').toLowerCase().includes(_tspQuery)||
              (t.reg_number||'').toLowerCase().includes(_tspQuery)||
-             (t.technician_name||'').toLowerCase().includes(_tspQuery);
+             (t.technician_name||'').toLowerCase().includes(_tspQuery)||
+             (tpix&&tpix.hit(t.reg_number));
     });
   }
 

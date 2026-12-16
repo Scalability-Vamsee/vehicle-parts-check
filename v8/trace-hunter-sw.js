@@ -1,8 +1,9 @@
 // Trace & Hunter — Service Worker (network-first, install shell for offline fallback)
-const CACHE = 'trace-hunter-v1';
+const CACHE = 'trace-hunter-v2';
 const PRECACHE = [
   'trace-hunter.html',
   'trace-hunter-manifest.json',
+  'plates.js',
   '../logo.jpg'
 ];
 

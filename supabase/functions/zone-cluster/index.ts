@@ -14,10 +14,88 @@
  *      WHERE zone IS NULL AND city matches (unassigned tickets only)
  *
  * Tickets with null GPS stay zone=NULL / status='marked' (visible in "Location unknown" list).
+ *
+ * v14 (2026-12-16, task 15 plate change): GPS falls back to bike_id -> vehicle_plate_map chassis ->
+ *   bike_location_cache chassis when the ticket's plate is not the one in the location feed; the
+ *   blocked check matches the bike under either plate (blocked plates expanded via the map).
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { Delaunay } from 'https://esm.sh/d3-delaunay@6'
+
+// ── Task 15 (16 Dec 2026): old and new plates of one bike count as one vehicle ──
+// vehicle_plate_map (Supabase SQL 63, refreshed daily 06:40 IST) lists every plate a bike has
+// carried (BLRBD / NCRBD / HYDBD -> KA05AT / KA05AS), normalised to upper-case letters and digits,
+// with its chassis and bike_id. These lookups never throw: on an error they return nothing and
+// the caller keeps its plate-only result.
+type PlateRow = { vehicle_key: string; chassis_number: string | null; bike_id: number | null; reg_number: string }
+const normPlate = (s: unknown): string => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+async function plateMapRows(sb: any, plates: unknown[], bikeIds: unknown[] = [], withSiblings = false): Promise<PlateRow[]> {
+  const COLS = 'vehicle_key,chassis_number,bike_id,reg_number'
+  const out = new Map<string, PlateRow>()
+  const add = (rows: any[] | null) => { for (const r of rows ?? []) out.set(`${r.vehicle_key}|${r.reg_number}`, r as PlateRow) }
+  try {
+    const ps = [...new Set(plates.map(normPlate).filter(p => p.length >= 4))]
+    const bs = [...new Set(bikeIds.map(Number).filter(n => Number.isFinite(n) && n > 0))]
+    for (let i = 0; i < ps.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('reg_number', ps.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    for (let i = 0; i < bs.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('bike_id', bs.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    if (withSiblings) {
+      const keys = [...new Set([...out.values()].map(r => r.vehicle_key))]
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('vehicle_key', keys.slice(i, i + 200))
+        if (error) throw error
+        add(data)
+      }
+    }
+  } catch (e) {
+    console.error('vehicle_plate_map lookup failed; plate-only matching:', (e as any)?.message ?? e)
+    return []
+  }
+  return [...out.values()]
+}
+
+// Lookups by bike_id (preferred) or plate. A plate or bike_id that points to two vehicles is
+// left out rather than guessed.
+function plateIndex(rows: PlateRow[]) {
+  const byPlate = new Map<string, PlateRow | null>()
+  const byBike = new Map<number, PlateRow | null>()
+  const chassisOfKey = new Map<string, string>()
+  const platesOfKey = new Map<string, Set<string>>()
+  const put = <K>(m: Map<K, PlateRow | null>, k: K, r: PlateRow) => {
+    const o = m.get(k)
+    m.set(k, o === undefined || (o && o.vehicle_key === r.vehicle_key) ? r : null)
+  }
+  for (const r of rows) {
+    put(byPlate, r.reg_number, r)
+    if (r.bike_id != null) put(byBike, Number(r.bike_id), r)
+    if (r.chassis_number) chassisOfKey.set(r.vehicle_key, normPlate(r.chassis_number))
+    if (!platesOfKey.has(r.vehicle_key)) platesOfKey.set(r.vehicle_key, new Set())
+    platesOfKey.get(r.vehicle_key)!.add(r.reg_number)
+  }
+  const keyOf = (plate: unknown, bikeId?: unknown): string | null => {
+    const b = bikeId != null && bikeId !== '' ? byBike.get(Number(bikeId)) : undefined
+    if (b) return b.vehicle_key
+    return byPlate.get(normPlate(plate))?.vehicle_key ?? null
+  }
+  return {
+    keyOf,
+    chassisOf: (plate: unknown, bikeId?: unknown): string | null => {
+      const k = keyOf(plate, bikeId)
+      return k ? chassisOfKey.get(k) ?? null : null
+    },
+    platesOf: (key: string | null): Set<string> => (key ? platesOfKey.get(key) : undefined) ?? new Set(),
+  }
+}
+// ── end task 15 helper ──
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!
 const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -39,7 +117,7 @@ function resolveCityId(cityName: string | null): number | null {
   return null
 }
 
-// ── Haversine ────────────────────────────────────────────────────────────────
+// ── Haversine ────────────────────────────────────────────────────────────────────────
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371
   const dLat = (lat2 - lat1) * Math.PI / 180
@@ -56,8 +134,7 @@ function mean(arr: number[]): number {
   return arr.reduce((s, v) => s + v, 0) / arr.length
 }
 
-// ── Balanced k-means ──────────────────────────────────────────────────────────
-// Returns cluster index (0..k-1) for each point. Deterministic init (max-spread).
+// ── Balanced k-means ────────────────────────────────────────────────────────────
 function balancedKMeans(
   points: Array<{ lat: number; lng: number }>,
   k: number,
@@ -65,13 +142,10 @@ function balancedKMeans(
 ): number[] {
   const n = points.length
 
-  // Edge cases
   if (k <= 0 || n === 0) return []
   if (k >= n) return points.map((_, i) => i % k)
   if (k === 1) return new Array(n).fill(0)
 
-  // Init: deterministic max-spread centroids
-  // First centroid: point closest to the mean of all points
   const meanLat = mean(points.map(p => p.lat))
   const meanLng = mean(points.map(p => p.lng))
   let firstIdx = 0
@@ -83,7 +157,6 @@ function balancedKMeans(
 
   const centroidIndices: number[] = [firstIdx]
   for (let c = 1; c < k; c++) {
-    // Pick the point with max min-distance to existing centroids
     let maxD = -Infinity, chosen = 0
     for (let i = 0; i < n; i++) {
       const minDistToExisting = Math.min(
@@ -99,10 +172,8 @@ function balancedKMeans(
   let centroids = centroidIndices.map(i => ({ lat: points[i].lat, lng: points[i].lng }))
   let assignments = new Array(n).fill(0)
   const targetMax = Math.ceil(n / k)
-  const targetMin = Math.floor(n / k)
 
   for (let iter = 0; iter < maxIter; iter++) {
-    // ── Assign each point to nearest centroid ──
     for (let i = 0; i < n; i++) {
       let best = 0, bestD = Infinity
       for (let c = 0; c < k; c++) {
@@ -112,34 +183,24 @@ function balancedKMeans(
       assignments[i] = best
     }
 
-    // ── Rebalance oversized clusters ──
     const sizes = new Array(k).fill(0)
     for (const a of assignments) sizes[a]++
 
     let anyMoved = false
     for (let c = 0; c < k; c++) {
       while (sizes[c] > targetMax) {
-        // Find the point in cluster c closest to another underfull cluster's centroid
         let bestPt = -1, bestDest = -1, bestCost = Infinity
-
         for (let i = 0; i < n; i++) {
           if (assignments[i] !== c) continue
           const curDist = haversineKm(points[i].lat, points[i].lng, centroids[c].lat, centroids[c].lng)
-
           for (let c2 = 0; c2 < k; c2++) {
             if (c2 === c || sizes[c2] >= targetMax) continue
             const newDist = haversineKm(points[i].lat, points[i].lng, centroids[c2].lat, centroids[c2].lng)
-            // Cost = distance increase for moving this point
             const cost = newDist - curDist
-            if (cost < bestCost) {
-              bestCost = cost
-              bestPt = i
-              bestDest = c2
-            }
+            if (cost < bestCost) { bestCost = cost; bestPt = i; bestDest = c2 }
           }
         }
-
-        if (bestPt === -1) break // No valid swap
+        if (bestPt === -1) break
         assignments[bestPt] = bestDest
         sizes[c]--
         sizes[bestDest]++
@@ -147,7 +208,6 @@ function balancedKMeans(
       }
     }
 
-    // ── Recompute centroids ──
     const prevCentroids = centroids.map(c => ({ ...c }))
     for (let c = 0; c < k; c++) {
       const pts = points.filter((_, i) => assignments[i] === c)
@@ -155,7 +215,6 @@ function balancedKMeans(
       centroids[c] = { lat: mean(pts.map(p => p.lat)), lng: mean(pts.map(p => p.lng)) }
     }
 
-    // Convergence check
     const moved = centroids.some((c, i) =>
       haversineKm(c.lat, c.lng, prevCentroids[i].lat, prevCentroids[i].lng) > 0.05
     )
@@ -165,9 +224,7 @@ function balancedKMeans(
   return assignments
 }
 
-// ── Zone labeling (NE/NW/SE/SW) ──────────────────────────────────────────────
-// Assigns each centroid a zone label using dot-product scoring vs quadrant direction.
-// Handles k < 4 cleanly — each centroid gets the best-fit label without collision.
+// ── Zone labeling (NE/NW/SE/SW) ──────────────────────────────────────────────────────
 function labelClusters(
   centroids: Array<{ lat: number; lng: number }>,
   center: { lat: number; lng: number }
@@ -185,7 +242,6 @@ function labelClusters(
   const usedLabels = new Set<string>()
   const usedCi = new Set<number>()
 
-  // Score all (centroid, label) pairs
   type Scored = { ci: number; label: string; score: number }
   const scored: Scored[] = []
 
@@ -198,7 +254,6 @@ function labelClusters(
     }
   }
 
-  // Greedy assignment: best score wins, no repeats
   scored.sort((a, b) => b.score - a.score)
   for (const s of scored) {
     if (usedCi.has(s.ci) || usedLabels.has(s.label)) continue
@@ -211,16 +266,15 @@ function labelClusters(
   return labels
 }
 
-// ── Roster loading ────────────────────────────────────────────────────────────
+// ── Roster loading ──────────────────────────────────────────────────────────────────────
 interface HunterSlot { hunter_id: string; preferred_zones: string[] }
 
 async function getActiveHunters(
   sb: ReturnType<typeof createClient>,
   cityId: number,
-  todayDateStr: string, // 'YYYY-MM-DD'
-  todayDow: number      // 0=Sun
+  todayDateStr: string,
+  todayDow: number
 ): Promise<HunterSlot[]> {
-  // Load overrides for today
   const { data: overrides } = await sb
     .from('roster_overrides')
     .select('hunter_id, zones, status')
@@ -232,7 +286,6 @@ async function getActiveHunters(
     overrideMap.set(o.hunter_id, { zones: o.zones ?? [], status: o.status })
   }
 
-  // Load template for today's day_of_week
   const { data: templates } = await sb
     .from('roster_template')
     .select('hunter_id, default_zones')
@@ -242,16 +295,13 @@ async function getActiveHunters(
   const hunters: HunterSlot[] = []
   const seen = new Set<string>()
 
-  // Override-first: only include active hunters
   for (const [hunterId, override] of overrideMap.entries()) {
     seen.add(hunterId)
     if (override.status === 'active') {
       hunters.push({ hunter_id: hunterId, preferred_zones: override.zones })
     }
-    // 'leave' or 'weekoff' → skip (marked seen so template doesn't reinstate)
   }
 
-  // Template fallback for hunters without an override today
   for (const t of (templates ?? [])) {
     if (seen.has(t.hunter_id)) continue
     if ((t.default_zones ?? []).length > 0) {
@@ -262,16 +312,14 @@ async function getActiveHunters(
   return hunters
 }
 
-// ── Hunter → Zone assignment ──────────────────────────────────────────────────
-// Tries to honour roster zone preferences; falls back to sequential.
+// ── Hunter → Zone assignment ──────────────────────────────────────────────────────────
 function assignHuntersToZones(
   hunters: HunterSlot[],
   zoneLabels: string[]
-): Map<string, string> { // zone_label → hunter_id
+): Map<string, string> {
   const result = new Map<string, string>()
   const usedHunters = new Set<string>()
 
-  // Pass 1: preference match
   for (const label of zoneLabels) {
     const preferred = hunters.find(
       h => !usedHunters.has(h.hunter_id) && h.preferred_zones.includes(label)
@@ -282,7 +330,6 @@ function assignHuntersToZones(
     }
   }
 
-  // Pass 2: sequential fill for unmatched zones
   for (const label of zoneLabels) {
     if (result.has(label)) continue
     const available = hunters.find(h => !usedHunters.has(h.hunter_id))
@@ -295,7 +342,7 @@ function assignHuntersToZones(
   return result
 }
 
-// ── Heartbeat ─────────────────────────────────────────────────────────────────
+// ── Heartbeat ───────────────────────────────────────────────────────────────────────────
 async function writeHeartbeat(
   sb: ReturnType<typeof createClient>,
   status: string,
@@ -315,7 +362,7 @@ async function writeHeartbeat(
   } catch (_) {}
 }
 
-// ── Main ──────────────────────────────────────────────────────────────────────
+// ── Main ─────────────────────────────────────────────────────────────────────────────────
 Deno.serve(async (_req) => {
   const t0 = Date.now()
   const sb = createClient(SB_URL, SB_KEY, {
@@ -323,13 +370,11 @@ Deno.serve(async (_req) => {
   })
 
   try {
-    // Today in IST (UTC+5:30)
     const nowUtc = new Date()
     const nowIst = new Date(nowUtc.getTime() + 5.5 * 60 * 60 * 1000)
-    const todayDateStr = nowIst.toISOString().slice(0, 10) // 'YYYY-MM-DD'
-    const todayDow = nowIst.getUTCDay() // 0=Sun … 6=Sat
+    const todayDateStr = nowIst.toISOString().slice(0, 10)
+    const todayDow = nowIst.getUTCDay()
 
-    // ── Load all open recovery tickets ──
     const { data: allTickets, error: ticketErr } = await sb
       .from('recovery_tickets')
       .select('id, bike_id, reg_number, city_name, zone, status, assigned_hunter_id')
@@ -343,26 +388,51 @@ Deno.serve(async (_req) => {
       })
     }
 
-    // ── Load GPS from bike_location_cache ──
-    const regNumbers = [...new Set(allTickets.map(t => t.reg_number).filter(Boolean))]
     const { data: gpsRows } = await sb
       .from('bike_location_cache')
-      .select('reg_number, lat, lng, baas_location_time')
-      .in('reg_number', regNumbers)
+      .select('chassis_number, reg_number, lat, lng, baas_location_time')
 
-    const gpsMap = new Map<string, { lat: number; lng: number; ts: string | null }>(
-      (gpsRows ?? [])
-        .filter(g => g.lat != null && g.lng != null)
-        .map(g => [g.reg_number, { lat: Number(g.lat), lng: Number(g.lng), ts: g.baas_location_time }])
-    )
+    type Pt = { lat: number; lng: number; ts: string | null }
+    const gpsByPlate = new Map<string, Pt>()
+    const gpsByChassis = new Map<string, Pt>()
+    for (const g of gpsRows ?? []) {
+      if (g.lat == null || g.lng == null) continue
+      const pt = { lat: Number(g.lat), lng: Number(g.lng), ts: g.baas_location_time }
+      if (g.reg_number) gpsByPlate.set(normPlate(g.reg_number), pt)
+      if (g.chassis_number) gpsByChassis.set(normPlate(g.chassis_number), pt)
+    }
 
-    // ── Load blocked vehicles ──
+    // Task 15: GPS by the ticket's plate first; when that misses (the location feed carries the
+    // bike's other plate), go bike_id -> vehicle_plate_map chassis -> bike_location_cache chassis.
+    const gpsOf = new Map<string, Pt>()
+    const gpsMisses: any[] = []
+    for (const t of allTickets) {
+      const pt = gpsByPlate.get(normPlate(t.reg_number))
+      if (pt) gpsOf.set(t.id, pt)
+      else gpsMisses.push(t)
+    }
+    if (gpsMisses.length) {
+      const idx = plateIndex(await plateMapRows(sb, gpsMisses.map(t => t.reg_number), gpsMisses.map(t => t.bike_id)))
+      for (const t of gpsMisses) {
+        const ch = idx.chassisOf(t.reg_number, t.bike_id)
+        const pt = ch ? gpsByChassis.get(ch) : undefined
+        if (pt) gpsOf.set(t.id, pt)
+      }
+    }
+
+    // Task 15: a police-blocked bike stays blocked under either plate (match by vehicle).
     const { data: blocked } = await sb
       .from('recovery_blocked_vehicles')
       .select('reg_number')
-    const blockedSet = new Set((blocked ?? []).map((b: any) => b.reg_number.trim().toUpperCase()))
+    const blockedPlates = new Set((blocked ?? []).map((b: any) => normPlate(b.reg_number)))
+    const blockedBikeIds = new Set<number>()
+    for (const r of await plateMapRows(sb, [...blockedPlates], [], true)) {
+      blockedPlates.add(r.reg_number)
+      if (r.bike_id != null) blockedBikeIds.add(Number(r.bike_id))
+    }
+    const isBlocked = (t: any) =>
+      blockedPlates.has(normPlate(t.reg_number)) || (t.bike_id != null && blockedBikeIds.has(Number(t.bike_id)))
 
-    // ── Group tickets by city_id ──
     const byCityId = new Map<number, typeof allTickets>()
     for (const ticket of allTickets) {
       const cityId = resolveCityId(ticket.city_name)
@@ -374,7 +444,6 @@ Deno.serve(async (_req) => {
     let totalAssigned = 0
     const cityResults: any[] = []
 
-    // ── Process each city ──
     for (const { id: cityId } of CITIES) {
       const cityTickets = byCityId.get(cityId) ?? []
       if (cityTickets.length === 0) {
@@ -382,20 +451,13 @@ Deno.serve(async (_req) => {
         continue
       }
 
-      // Get active hunters
       const hunters = await getActiveHunters(sb, cityId, todayDateStr, todayDow)
-      if (hunters.length === 0) {
-        cityResults.push({ city_id: cityId, skipped: 'no_active_hunters', tickets: cityTickets.length })
-        continue
-      }
+      const k = hunters.length > 0 ? Math.min(hunters.length, 4) : 4
 
-      const k = Math.min(hunters.length, 4) // max 4 zones (schema constraint)
-
-      // Points with GPS, excluding blocked
       const eligible = cityTickets.filter(t =>
         t.reg_number &&
-        !blockedSet.has(t.reg_number.trim().toUpperCase()) &&
-        gpsMap.has(t.reg_number)
+        !isBlocked(t) &&
+        gpsOf.has(t.id)
       )
 
       if (eligible.length === 0) {
@@ -403,19 +465,15 @@ Deno.serve(async (_req) => {
         continue
       }
 
-      const points = eligible.map(t => gpsMap.get(t.reg_number)!)
-
-      // Dynamic center = mean of all eligible vehicle GPS
+      const points = eligible.map(t => gpsOf.get(t.id)!)
       const dynamicCenter = {
         lat: mean(points.map(p => p.lat)),
         lng: mean(points.map(p => p.lng)),
       }
 
-      // Balanced k-means
-      const effectiveK = Math.min(k, eligible.length) // can't have more clusters than points
+      const effectiveK = Math.min(k, eligible.length)
       const assignments = balancedKMeans(points, effectiveK)
 
-      // Compute cluster centroids and sizes
       const clusterPoints: Array<Array<{ lat: number; lng: number }>> = Array.from(
         { length: effectiveK }, () => []
       )
@@ -428,19 +486,12 @@ Deno.serve(async (_req) => {
         lng: mean(pts.map(p => p.lng)),
       }))
 
-      // Label clusters NE/NW/SE/SW
       const zoneLabels = labelClusters(centroids, dynamicCenter)
-
-      // Assign hunters to zones
       const zoneHunterMap = assignHuntersToZones(hunters.slice(0, effectiveK), zoneLabels)
 
-      // ── Voronoi tessellation (MECE zone boundaries) ──
-      // Cells are computed for the cluster centroids, clipped to a padded
-      // bounding box around the city's vehicles. Stored as GeoJSON Polygons
-      // ([lng,lat] rings) in boundary_polygon.
       const cellPolys: (number[][] | null)[] = new Array(effectiveK).fill(null)
       try {
-        const pad = 0.15 // ~16 km padding so cells cover the whole city
+        const pad = 0.15
         const lats = points.map(p => p.lat)
         const lngs = points.map(p => p.lng)
         const bbox: [number, number, number, number] = [
@@ -448,15 +499,14 @@ Deno.serve(async (_req) => {
           Math.max(...lngs) + pad, Math.max(...lats) + pad,
         ]
         if (effectiveK === 1) {
-          // Single zone → the whole bbox is its cell.
           const [x0, y0, x1, y1] = bbox
           cellPolys[0] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
         } else {
-          const vpts = centroids.map(c => [c.lng, c.lat]) // [x=lng, y=lat]
+          const vpts = centroids.map(c => [c.lng, c.lat])
           const delaunay = Delaunay.from(vpts)
           const voronoi = delaunay.voronoi(bbox)
           for (let ci = 0; ci < effectiveK; ci++) {
-            const poly = voronoi.cellPolygon(ci) // closed ring of [lng,lat] or null
+            const poly = voronoi.cellPolygon(ci)
             cellPolys[ci] = poly ? poly.map((pt: number[]) => [pt[0], pt[1]]) : null
           }
         }
@@ -464,7 +514,6 @@ Deno.serve(async (_req) => {
         console.error(`Voronoi failed for city ${cityId}:`, (e as any)?.message)
       }
 
-      // ── Upsert zone_configs ──
       const zoneConfigRows = zoneLabels.map((label, ci) => ({
         date:               todayDateStr,
         city_id:            cityId,
@@ -488,8 +537,6 @@ Deno.serve(async (_req) => {
         continue
       }
 
-      // ── Build ticket → (zone, hunter) map from k-means results ──
-      // eligible[i] → assignments[i] → zoneLabels[assignments[i]]
       const ticketZoneMap = new Map<string, { zone: string; hunter_id: string | null }>()
       for (let i = 0; i < eligible.length; i++) {
         const ci = assignments[i]
@@ -498,14 +545,12 @@ Deno.serve(async (_req) => {
         ticketZoneMap.set(eligible[i].id, { zone: label, hunter_id: hunterId })
       }
 
-      // ── UPDATE recovery_tickets WHERE zone IS NULL ──
-      // Only assign unassigned tickets — don't disturb already-assigned ones
       const toAssign = cityTickets.filter(t => t.zone === null || t.zone === undefined)
       let assignedCount = 0
 
       for (const ticket of toAssign) {
         const mapping = ticketZoneMap.get(ticket.id)
-        if (!mapping) continue // no GPS → stays unassigned
+        if (!mapping) continue
 
         const { error: upErr } = await sb
           .from('recovery_tickets')
@@ -515,10 +560,10 @@ Deno.serve(async (_req) => {
             city_id:            cityId,
             status:             'assigned',
             assigned_at:        new Date().toISOString(),
-            is_base_list:       true, // this is the 6 PM daily base list
+            is_base_list:       true,
           })
           .eq('id', ticket.id)
-          .eq('status', 'marked') // only advance from 'marked' (idempotent)
+          .eq('status', 'marked')
 
         if (upErr) {
           console.error(`Failed to assign ticket ${ticket.id}:`, upErr.message)
@@ -528,7 +573,6 @@ Deno.serve(async (_req) => {
         assignedCount++
         totalAssigned++
 
-        // Log assignment event
         if (mapping.hunter_id) {
           await sb.from('recovery_ticket_events').insert({
             ticket_id:  ticket.id,
@@ -545,12 +589,12 @@ Deno.serve(async (_req) => {
       }
 
       cityResults.push({
-        city_id:       cityId,
-        k:             effectiveK,
-        zones:         zoneLabels,
-        eligible:      eligible.length,
-        no_gps:        cityTickets.length - eligible.length,
-        assigned_now:  assignedCount,
+        city_id:          cityId,
+        k:                effectiveK,
+        zones:            zoneLabels,
+        eligible:         eligible.length,
+        no_gps:           cityTickets.length - eligible.length,
+        assigned_now:     assignedCount,
         already_had_zone: cityTickets.filter(t => t.zone != null).length,
       })
     }
