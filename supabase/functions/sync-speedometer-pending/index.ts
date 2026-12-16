@@ -1,5 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+// v3 (2026-12-16, task 15 plate change): GPS and vehicle_status are matched on the chassis first
+// (the Sheet's Serial Number is the chassis number for every row, checked 16 Dec: 367 of 367),
+// and on the plate only when the chassis is not in bike_location_cache. Old and new plates of a
+// re-plated bike no longer lose the location.
+
 const SB_URL   = Deno.env.get('SUPABASE_URL')!;
 const SB_KEY   = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQQKVgHvymh2uIl8_C-7cYcaQfrRMXSAcK1Rsfm8UWEVz-flIxqzHIDFFXwjmgIfWSjHtpU8HlbpZGo/pub?gid=1119617809&single=true&output=csv';
@@ -28,7 +33,7 @@ Deno.serve(async () => {
     return new Response('Sheet fetch failed: ' + sheetRes.status, { status: 500 });
   const csv = await sheetRes.text();
 
-  // 2. Parse CSV (RFC 4180 — handles quoted fields)
+  // 2. Parse CSV (RFC 4180)
   function parseCSV(text: string): Record<string, string>[] {
     const allRows: string[][] = [];
     let row: string[] = [];
@@ -65,13 +70,25 @@ Deno.serve(async () => {
   if (!rows.length)
     return new Response('No data rows parsed from sheet', { status: 500 });
 
-  // 3. Collect unique reg_numbers for GPS lookup
+  // 3. Collect unique chassis (Serial Number) and reg_numbers
+  const normKey = (s: unknown) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const serials = [...new Set(rows.map(r => r['Serial Number']).filter(Boolean))];
   const regNums = [...new Set(rows.map(r => r['Reg No']).filter(Boolean))];
 
-  // 4. Fetch GPS from bike_location_cache in batches of 500
+  // 4. Fetch GPS in batches: by chassis first, then by plate for chassis not found
+  const gpsByChassis: Record<string, any> = {};
+  for (let i = 0; i < serials.length; i += 200) {
+    const batch = serials.slice(i, i + 200);
+    const { data: gpsRows } = await sb
+      .from('bike_location_cache')
+      .select('chassis_number,reg_number,lat,lng,baas_location_time,vehicle_status')
+      .in('chassis_number', batch);
+    (gpsRows || []).forEach((g: any) => { gpsByChassis[normKey(g.chassis_number)] = g; });
+  }
   const gpsMap: Record<string, any> = {};
-  for (let i = 0; i < regNums.length; i += 500) {
-    const batch = regNums.slice(i, i + 500);
+  const regMiss = regNums.filter(p => !rows.some(r => r['Reg No'] === p && gpsByChassis[normKey(r['Serial Number'])]));
+  for (let i = 0; i < regMiss.length; i += 500) {
+    const batch = regMiss.slice(i, i + 500);
     const { data: gpsRows } = await sb
       .from('bike_location_cache')
       .select('reg_number,lat,lng,baas_location_time,vehicle_status')
@@ -79,9 +96,9 @@ Deno.serve(async () => {
     (gpsRows || []).forEach((g: any) => { gpsMap[g.reg_number] = g; });
   }
 
-  // 5. Build insert rows (all from sheet, regardless of Completion status)
+  // 5. Build insert rows
   const toInsert: SpeedoRow[] = rows.map(r => {
-    const gps = gpsMap[r['Reg No']] || {};
+    const gps = gpsByChassis[normKey(r['Serial Number'])] || gpsMap[r['Reg No']] || {};
     return {
       serial_number:   r['Serial Number'],
       system_status:   r['System status'] || null,
@@ -98,7 +115,7 @@ Deno.serve(async () => {
     };
   });
 
-  // 6. Delete all existing rows + reinsert in chunks of 200
+  // 6. Delete all + reinsert in chunks of 200
   await sb.from('speedometer_pending').delete().not('serial_number', 'is', null);
 
   let inserted = 0;

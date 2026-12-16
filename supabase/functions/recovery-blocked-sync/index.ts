@@ -7,9 +7,87 @@
  *
  * Fail-safe: if Google Sheet fetch fails, keep existing table as-is.
  * This is Step 0 — must complete before zone-cluster (Step 1) runs.
+ *
+ * v9 (2026-12-16, task 15 plate change): each blocked plate's other plate(s) from vehicle_plate_map
+ *   are inserted too (same police station and city), so every plate-based check blocks the bike
+ *   under its old or new plate. If the map lookup fails, only the Sheet plates are written.
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+// ── Task 15 (16 Dec 2026): old and new plates of one bike count as one vehicle ──
+// vehicle_plate_map (Supabase SQL 63, refreshed daily 06:40 IST) lists every plate a bike has
+// carried (BLRBD / NCRBD / HYDBD -> KA05AT / KA05AS), normalised to upper-case letters and digits,
+// with its chassis and bike_id. These lookups never throw: on an error they return nothing and
+// the caller keeps its plate-only result.
+type PlateRow = { vehicle_key: string; chassis_number: string | null; bike_id: number | null; reg_number: string }
+const normPlate = (s: unknown): string => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+async function plateMapRows(sb: any, plates: unknown[], bikeIds: unknown[] = [], withSiblings = false): Promise<PlateRow[]> {
+  const COLS = 'vehicle_key,chassis_number,bike_id,reg_number'
+  const out = new Map<string, PlateRow>()
+  const add = (rows: any[] | null) => { for (const r of rows ?? []) out.set(`${r.vehicle_key}|${r.reg_number}`, r as PlateRow) }
+  try {
+    const ps = [...new Set(plates.map(normPlate).filter(p => p.length >= 4))]
+    const bs = [...new Set(bikeIds.map(Number).filter(n => Number.isFinite(n) && n > 0))]
+    for (let i = 0; i < ps.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('reg_number', ps.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    for (let i = 0; i < bs.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('bike_id', bs.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    if (withSiblings) {
+      const keys = [...new Set([...out.values()].map(r => r.vehicle_key))]
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('vehicle_key', keys.slice(i, i + 200))
+        if (error) throw error
+        add(data)
+      }
+    }
+  } catch (e) {
+    console.error('vehicle_plate_map lookup failed; plate-only matching:', (e as any)?.message ?? e)
+    return []
+  }
+  return [...out.values()]
+}
+
+// Lookups by bike_id (preferred) or plate. A plate or bike_id that points to two vehicles is
+// left out rather than guessed.
+function plateIndex(rows: PlateRow[]) {
+  const byPlate = new Map<string, PlateRow | null>()
+  const byBike = new Map<number, PlateRow | null>()
+  const chassisOfKey = new Map<string, string>()
+  const platesOfKey = new Map<string, Set<string>>()
+  const put = <K>(m: Map<K, PlateRow | null>, k: K, r: PlateRow) => {
+    const o = m.get(k)
+    m.set(k, o === undefined || (o && o.vehicle_key === r.vehicle_key) ? r : null)
+  }
+  for (const r of rows) {
+    put(byPlate, r.reg_number, r)
+    if (r.bike_id != null) put(byBike, Number(r.bike_id), r)
+    if (r.chassis_number) chassisOfKey.set(r.vehicle_key, normPlate(r.chassis_number))
+    if (!platesOfKey.has(r.vehicle_key)) platesOfKey.set(r.vehicle_key, new Set())
+    platesOfKey.get(r.vehicle_key)!.add(r.reg_number)
+  }
+  const keyOf = (plate: unknown, bikeId?: unknown): string | null => {
+    const b = bikeId != null && bikeId !== '' ? byBike.get(Number(bikeId)) : undefined
+    if (b) return b.vehicle_key
+    return byPlate.get(normPlate(plate))?.vehicle_key ?? null
+  }
+  return {
+    keyOf,
+    chassisOf: (plate: unknown, bikeId?: unknown): string | null => {
+      const k = keyOf(plate, bikeId)
+      return k ? chassisOfKey.get(k) ?? null : null
+    },
+    platesOf: (key: string | null): Set<string> => (key ? platesOfKey.get(key) : undefined) ?? new Set(),
+  }
+}
+// ── end task 15 helper ──
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!
 const SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -108,6 +186,20 @@ Deno.serve(async (_req) => {
       })
     }
 
+    // Task 15: add the other plate(s) of each blocked bike (old <-> new) from vehicle_plate_map.
+    const sheetCount = rows.length
+    const seen = new Set(rows.map(r => normPlate(r.reg_number)))
+    const mapRows = await plateMapRows(sb, rows.map(r => r.reg_number), [], true)
+    const idx = plateIndex(mapRows)
+    for (const r of rows.slice(0, sheetCount)) {
+      for (const sib of idx.platesOf(idx.keyOf(r.reg_number))) {
+        if (seen.has(sib)) continue
+        seen.add(sib)
+        rows.push({ reg_number: sib, police_station: r.police_station, city: r.city, synced_at: now })
+      }
+    }
+    const siblingCount = rows.length - sheetCount
+
     // Full replace: delete all → insert fresh
     const { error: delErr } = await sb.from('recovery_blocked_vehicles').delete().neq('id', '00000000-0000-0000-0000-000000000000')
     if (delErr) throw new Error(`Delete failed: ${delErr.message}`)
@@ -119,7 +211,7 @@ Deno.serve(async (_req) => {
     }
 
     await writeHeartbeat(sb, 'success', Date.now() - t0, rows.length)
-    return new Response(JSON.stringify({ ok: true, synced: rows.length }), {
+    return new Response(JSON.stringify({ ok: true, synced: rows.length, from_sheet: sheetCount, other_plates_added: siblingCount }), {
       headers: { 'Content-Type': 'application/json' }
     })
 
