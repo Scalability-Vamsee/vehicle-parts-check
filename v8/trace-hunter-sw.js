@@ -1,43 +1,18 @@
-// Trace & Hunter — Service Worker (network-first, install shell for offline fallback)
-const CACHE = 'trace-hunter-v2';
-const PRECACHE = [
-  'trace-hunter.html',
-  'trace-hunter-manifest.json',
-  'plates.js',
-  '../logo.jpg'
-];
+// Trace & Hunter was retired on 17 Dec 2026.
+// This worker replaces the old one on phones that installed the Hunter app:
+// it deletes the app's offline copies, unregisters itself and reloads open Hunter tabs,
+// so they show the retirement notice. It caches nothing and handles no requests.
+self.addEventListener('install', function(){ self.skipWaiting(); });
 
-self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then(c => c.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
-  );
-});
-
-self.addEventListener('activate', e => {
+self.addEventListener('activate', function(e){
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-// Network-first: always try live data; fall back to cache for shell assets only
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  // Pass through Supabase, CDN, maps — never cache these
-  if (
-    url.hostname.includes('supabase') ||
-    url.hostname.includes('unpkg') ||
-    url.hostname.includes('openstreetmap') ||
-    url.hostname.includes('tile') ||
-    url.hostname.includes('leaflet') ||
-    url.protocol === 'chrome-extension:'
-  ) return;
-
-  e.respondWith(
-    fetch(e.request)
-      .catch(() => caches.match(e.request))
+      .then(function(keys){ return Promise.all(keys.filter(function(k){ return k.indexOf('trace-hunter')===0; }).map(function(k){ return caches.delete(k); })); })
+      .then(function(){ return self.registration.unregister(); })
+      .then(function(){ return self.clients.matchAll({type:'window'}); })
+      .then(function(clients){
+        clients.forEach(function(c){ if(/trace-(hunter|ho)\.html/.test(c.url)) c.navigate(c.url); });
+      })
+      .catch(function(){})
   );
 });
