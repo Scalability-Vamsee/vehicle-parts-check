@@ -987,7 +987,9 @@ function computeRowStatus(cust){
   var pipelineBikes=LAST_QUEUE_DATA.filter(function(b){
     return b.bike_model_id==cust.bike_model_id && (!premium||b.tier===custTier) && !isAllocated(b);
   });
-  var allocEntry=LAST_QUEUE_DATA.filter(function(b){return b.reg_number===cust.assigned_reg;})[0];
+  // task 15: match the allocated bike by bike_id (the plate may differ after a plate change), plate as fallback
+  var allocEntry=LAST_QUEUE_DATA.filter(function(b){return b.bike_id!=null&&b.bike_id==cust.assigned_bike_id;})[0]
+    ||LAST_QUEUE_DATA.filter(function(b){return b.reg_number===cust.assigned_reg;})[0];
   var aAge=allocEntry&&num(allocEntry.rfd_age_days)!==null?num(allocEntry.rfd_age_days):num(cust.assigned_rfd_age_days);
   if(aAge===null||!pipelineBikes.length)return{status:'ok',rec:null,aAge:aAge,gap:null};
   var best=pipelineBikes[0];            // the board's #1 for this model (rankQueue order)

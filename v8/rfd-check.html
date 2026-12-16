@@ -361,6 +361,7 @@ body.pinned #main{margin-left:var(--sb-width)}
 </div>
 
 <script src="./sidebar.js"></script>
+<script src="./plates.js"></script>
 <script>
 var SB_URL='https://clkfvmmlgwcvntxnolsv.supabase.co';
 var ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNsa2Z2bW1sZ3djdm50eG5vbHN2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NDQ2NTgsImV4cCI6MjA5MDEyMDY1OH0.FA33GFQisWX_hDeGCWqL5yAZmPcuQRdxZX32I23lyoY';
@@ -476,19 +477,37 @@ function loadPostAuthData(){
 // same source as the Bike Status page).
 var bikeByReg={};
 function normReg(s){return String(s||'').toUpperCase().replace(/[\s\-]/g,'');}
+// Task 15 (Dec 2026): old (BLRBD/NCRBD/HYDBD) and new (KA) plate are one bike: the typed text is
+// also resolved through vehicle_plate_map (plates.js), so either plate or the chassis finds the bike.
 function bikeLookup(q,limit,exact){
-  var f='reg_number='+(exact?'eq.'+encodeURIComponent(q):'ilike.'+encodeURIComponent('*'+q+'*'))+'&order=reg_number&limit='+limit;
+  var cfg={url:SB_URL,anon:ANON_KEY,token:K};
+  return (exact?FPPlates.resolve([q],cfg):FPPlates.search(q,cfg)).then(function(pix){
+  var ids=[],plates=[];
+  pix.list.forEach(function(v){if(v.bike_id!=null)ids.push(v.bike_id);plates=plates.concat(v.plates);});
+  var base='reg_number.'+(exact?'eq.'+encodeURIComponent(q):'ilike.'+encodeURIComponent('*'+q+'*'));
+  var tail='&order=reg_number&limit='+limit;
+  var fBike=ids.length?'or=('+base+',bike_id.in.('+ids.join(',')+'))'+tail:base.replace('.','=')+tail;
+  var fRaw=plates.length?'or=('+base+',reg_number.in.'+FPPlates.inList(plates)+')&limit='+(limit+plates.length):base.replace('.','=')+tail;
   var h={headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}};
   function get(u){return fetch(u,h).then(function(r){return r.ok?r.json():[];}).catch(function(){return [];});}
   return Promise.all([
-    get(SB_URL+'/rest/v1/bike_status_cache?select=bike_id,reg_number,hub_name,city_name,status&'+f),
+    get(SB_URL+'/rest/v1/bike_status_cache?select=bike_id,reg_number,hub_name,city_name,status&'+fBike),
     // raw vehicle_status + rental_status for the whole fleet (jc_approval_status, every 5 min)
-    get(SB_URL+'/rest/v1/jc_approval_status?select=reg_number,vehicle_status,rental_status&'+f)
+    get(SB_URL+'/rest/v1/jc_approval_status?select=reg_number,vehicle_status,rental_status&'+fRaw)
   ]).then(function(res){
     var raw={};(res[1]||[]).forEach(function(r){raw[r.reg_number]=r;});
-    var rows=res[0]||[];
-    rows.forEach(function(r){var x=raw[r.reg_number]||{};r.label=bikeLabel(x.vehicle_status,x.rental_status,r.status);bikeByReg[r.reg_number]=r;});
+    var rows=[],seen={};
+    (res[0]||[]).forEach(function(r){if(r.bike_id!=null&&seen[r.bike_id])return;seen[r.bike_id]=1;rows.push(r);});
+    rows.forEach(function(r){
+      var v=pix.byBike[r.bike_id]||pix.of(r.reg_number);
+      var x=raw[r.reg_number]||(v&&v.plates.map(function(p){return raw[p];}).filter(Boolean)[0])||{};
+      r.label=bikeLabel(x.vehicle_status,x.rental_status,r.status);
+      r.plates=v?v.plates:[r.reg_number];
+      r.also=v?v.plates.filter(function(p){return p!==r.reg_number;}):[];
+      bikeByReg[r.reg_number]=r;
+    });
     return rows;
+  });
   });
 }
 
@@ -526,7 +545,7 @@ function renderSug(q){
     var reg=r.reg_number||'',k=reg.indexOf(q);
     var regHtml=k<0?esc(reg):esc(reg.slice(0,k))+'<b>'+esc(reg.slice(k,k+q.length))+'</b>'+esc(reg.slice(k+q.length));
     return '<div class="sug-item'+(i===sugIdx?' on':'')+'" role="option" data-reg="'+esc(reg)+'">'
-      +'<span class="sug-reg">'+regHtml+'</span><span class="sug-hub">'+esc(r.hub_name||'')+(r.label?' · '+esc(r.label):'')+'</span></div>';
+      +'<span class="sug-reg">'+regHtml+(r.also&&r.also.length?' <small style="color:#9CA3AF">also '+esc(r.also.join(', '))+'</small>':'')+'</span><span class="sug-hub">'+esc(r.hub_name||'')+(r.label?' · '+esc(r.label):'')+'</span></div>';
   }).join('');
   sugEl.classList.add('show');
   sugEl.querySelectorAll('.sug-item').forEach(function(el){
@@ -565,8 +584,8 @@ function doSearch(){
   document.getElementById('jc-flow-area').innerHTML='';
   bikeLookup(raw,20).then(function(rows){
     btn.disabled=false;btn.textContent='Check →';
-    var exact=rows.filter(function(r){return r.reg_number===raw;});
-    if(exact.length){checkReg(raw);return;}
+    var exact=rows.filter(function(r){return r.reg_number===raw||(r.plates||[]).indexOf(raw)>=0;});
+    if(exact.length){checkReg(exact[0].reg_number);return;}
     if(rows.length===1){document.getElementById('si').value=rows[0].reg_number;checkReg(rows[0].reg_number);return;}
     if(rows.length>1){renderPick(rows,raw);return;}
     document.getElementById('result-area').innerHTML='<div class="empty-state"><div class="em-icon">🔍</div>'
@@ -580,7 +599,7 @@ function renderPick(rows,q){
   var html='<div class="match-list"><div class="match-list-hdr">'+rows.length+(rows.length===20?'+':'')+' vehicles match '+esc(q)+' — select one</div>';
   rows.forEach(function(r){
     html+='<div class="match-item" data-reg="'+esc(r.reg_number)+'">'
-      +'<div><div class="match-reg">'+esc(r.reg_number)+'</div>'
+      +'<div><div class="match-reg">'+esc(r.reg_number)+(r.also&&r.also.length?' <small style="color:#9CA3AF;font-weight:400">also '+esc(r.also.join(', '))+'</small>':'')+'</div>'
       +'<div class="match-meta">'+esc(r.hub_name||'Hub not known')+(r.label?' · '+esc(r.label):'')+'</div></div>'
       +'<div style="margin-left:auto;color:#9CA3AF;font-size:.9rem">›</div></div>';
   });
@@ -683,7 +702,7 @@ function checkReg(reg){
   bikeP.then(function(bike){
     var bikeId=bike&&bike.bike_id;
     return Promise.all([
-      fetch(SB_URL+'/rest/v1/jc_jc_status_log?select=job_card_id,new_status,technician_name,dmsjcid,created_at_ist&reg_number=eq.'+encodeURIComponent(reg)+'&order=created_at_ist.desc&limit=5000',h)
+      fetch(SB_URL+'/rest/v1/jc_jc_status_log?select=job_card_id,new_status,technician_name,dmsjcid,created_at_ist&reg_number=in.'+FPPlates.inList(bike&&bike.plates&&bike.plates.length?bike.plates:[reg])+'&order=created_at_ist.desc&limit=5000',h)
         .then(function(x){if(!x.ok)throw new Error('job cards '+x.status);return x.json();}),
       bikeId?fetch(SB_URL+'/rest/v1/validation_check?select=created_at,result,ops_user_id&bike_id=eq.'+encodeURIComponent(bikeId)+'&order=created_at.asc&limit=5000',h)
         .then(function(x){if(!x.ok)throw new Error('validation '+x.status);return x.json();}):Promise.resolve([]),

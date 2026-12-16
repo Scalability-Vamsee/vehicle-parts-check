@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <style>
 /* ── Auth Screen ── */
 #auth-screen{
@@ -305,13 +306,16 @@ function asJpeg(file){
 document.getElementById('photo').addEventListener('change',async function(e){
   var file=e.target.files[0];e.target.value='';if(!file||busy||!STAGING_OK)return;
   var hub=document.getElementById('hub').value,tyre=document.getElementById('tyre').value;
-  var vehicle=document.getElementById('vehicle').value.trim().toUpperCase().replace(/\s+/g,'');
+  var vehicle=document.getElementById('vehicle').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   var key=vehicle+'|'+tyre;if(key!==lastKey){attempt=1;lastKey=key;}
   var prev=document.getElementById('preview');prev.src=URL.createObjectURL(file);prev.style.display='block';
   busy=true;var btn=document.getElementById('shoot');btn.disabled=true;
   show('WAIT','Reading the gauge…','Photo '+attempt+' for this tyre');
   try{
     var blob=await asJpeg(file);
+    // task 15: store one plate per bike: an old (BLRBD/NCRBD/HYDBD) plate or a chassis is saved
+    // as the bike's current plate from vehicle_plate_map (plates.js); unknown text is kept as typed
+    if(vehicle){try{var pv=(await FPPlates.resolve([vehicle],{url:SB_URL,anon:ANON_KEY,token:K})).best;if(pv&&pv.current)vehicle=pv.current;}catch(_){}}
     var q='?hub='+encodeURIComponent(hub)+'&tyre='+encodeURIComponent(tyre)+'&vehicle='+encodeURIComponent(vehicle)+'&attempt='+attempt+'&source=fleetpro-staging-test';
     var r=await fetch(SB_URL+'/functions/v1/psi-read'+q,{method:'POST',headers:{apikey:ANON_KEY,Authorization:'Bearer '+K,'Content-Type':blob.type||'image/jpeg'},body:blob});
     var d=await r.json().catch(function(){return{error:'HTTP '+r.status};});
