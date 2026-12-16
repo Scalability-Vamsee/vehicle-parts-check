@@ -21,9 +21,92 @@
  * NOTE ON is_base_list:
  *   New tickets default to is_base_list=false (added mid-day / pre-6PM).
  *   zone-cluster sets is_base_list=true at 6 PM for the daily base list.
+ *
+ * v12 (2026-10-07): Metabase cards occasionally hang (about 6% of runs, mostly 00:00-06:00 IST;
+ *   normal runs take ~11 s). A fetch that exceeds 45 s is now retried once (30 s) instead of
+ *   failing the whole run; a retry is noted in the heartbeat's error_message.
+ *
+ * v14 (2026-12-16, task 15 plate change): the blocked check matches the bike under either plate
+ *   (bike_id or any plate of a blocked bike, via vehicle_plate_map); mid-day auto-assign and the
+ *   HO cache fall back to bike_id -> vehicle_plate_map chassis -> bike_location_cache chassis
+ *   when the ticket's plate is not the one in the location feed.
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+// ── Task 15 (16 Dec 2026): old and new plates of one bike count as one vehicle ──
+// vehicle_plate_map (Supabase SQL 63, refreshed daily 06:40 IST) lists every plate a bike has
+// carried (BLRBD / NCRBD / HYDBD -> KA05AT / KA05AS), normalised to upper-case letters and digits,
+// with its chassis and bike_id. These lookups never throw: on an error they return nothing and
+// the caller keeps its plate-only result.
+type PlateRow = { vehicle_key: string; chassis_number: string | null; bike_id: number | null; reg_number: string }
+const normPlate = (s: unknown): string => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+async function plateMapRows(sb: any, plates: unknown[], bikeIds: unknown[] = [], withSiblings = false): Promise<PlateRow[]> {
+  const COLS = 'vehicle_key,chassis_number,bike_id,reg_number'
+  const out = new Map<string, PlateRow>()
+  const add = (rows: any[] | null) => { for (const r of rows ?? []) out.set(`${r.vehicle_key}|${r.reg_number}`, r as PlateRow) }
+  try {
+    const ps = [...new Set(plates.map(normPlate).filter(p => p.length >= 4))]
+    const bs = [...new Set(bikeIds.map(Number).filter(n => Number.isFinite(n) && n > 0))]
+    for (let i = 0; i < ps.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('reg_number', ps.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    for (let i = 0; i < bs.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('bike_id', bs.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    if (withSiblings) {
+      const keys = [...new Set([...out.values()].map(r => r.vehicle_key))]
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('vehicle_key', keys.slice(i, i + 200))
+        if (error) throw error
+        add(data)
+      }
+    }
+  } catch (e) {
+    console.error('vehicle_plate_map lookup failed; plate-only matching:', (e as any)?.message ?? e)
+    return []
+  }
+  return [...out.values()]
+}
+
+// Lookups by bike_id (preferred) or plate. A plate or bike_id that points to two vehicles is
+// left out rather than guessed.
+function plateIndex(rows: PlateRow[]) {
+  const byPlate = new Map<string, PlateRow | null>()
+  const byBike = new Map<number, PlateRow | null>()
+  const chassisOfKey = new Map<string, string>()
+  const platesOfKey = new Map<string, Set<string>>()
+  const put = <K>(m: Map<K, PlateRow | null>, k: K, r: PlateRow) => {
+    const o = m.get(k)
+    m.set(k, o === undefined || (o && o.vehicle_key === r.vehicle_key) ? r : null)
+  }
+  for (const r of rows) {
+    put(byPlate, r.reg_number, r)
+    if (r.bike_id != null) put(byBike, Number(r.bike_id), r)
+    if (r.chassis_number) chassisOfKey.set(r.vehicle_key, normPlate(r.chassis_number))
+    if (!platesOfKey.has(r.vehicle_key)) platesOfKey.set(r.vehicle_key, new Set())
+    platesOfKey.get(r.vehicle_key)!.add(r.reg_number)
+  }
+  const keyOf = (plate: unknown, bikeId?: unknown): string | null => {
+    const b = bikeId != null && bikeId !== '' ? byBike.get(Number(bikeId)) : undefined
+    if (b) return b.vehicle_key
+    return byPlate.get(normPlate(plate))?.vehicle_key ?? null
+  }
+  return {
+    keyOf,
+    chassisOf: (plate: unknown, bikeId?: unknown): string | null => {
+      const k = keyOf(plate, bikeId)
+      return k ? chassisOfKey.get(k) ?? null : null
+    },
+    platesOf: (key: string | null): Set<string> => (key ? platesOfKey.get(key) : undefined) ?? new Set(),
+  }
+}
+// ── end task 15 helper ──
 
 const SB_URL  = Deno.env.get('SUPABASE_URL')!
 const SB_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -31,6 +114,27 @@ const SB_KEY  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 // Metabase public question CSV endpoints
 const Q1_URL = 'http://metabaselatest-dy7gqwqrma-el.a.run.app/api/public/card/8ef20d85-0485-4e85-b25a-9d7c96279d8e/query/csv?parameters=%5B%5D'
 const Q2_URL = 'http://metabaselatest-dy7gqwqrma-el.a.run.app/api/public/card/67f2823d-e46c-49c0-90c1-51c8bc9e8340/query/csv?parameters=%5B%5D'
+
+// Fetch a Metabase CSV with one retry. First attempt 45 s (same as before); if it times out or
+// errors, one more attempt of 30 s. Records which question needed a retry.
+const retried: string[] = []
+async function fetchCsvRetry(url: string, label: string): Promise<string> {
+  const attempts = [45000, 30000]
+  let lastErr: any = null
+  for (let i = 0; i < attempts.length; i++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(attempts[i]) })
+      if (!r.ok) throw new Error(`${label} ${r.status}`)
+      const text = await r.text()
+      if (i > 0) retried.push(label)
+      return text
+    } catch (e: any) {
+      lastErr = e
+      console.error(`${label} fetch attempt ${i + 1} failed:`, e?.message)
+    }
+  }
+  throw lastErr ?? new Error(`${label} failed`)
+}
 
 // ── Haversine distance (km) ───────────────────────────────────────────────────
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -182,9 +286,29 @@ async function rebuildHoCache(sb: ReturnType<typeof createClient>): Promise<numb
     }
   }
 
+  // Task 15: tickets whose plate is not in the location feed -> bike_id / plate -> chassis.
+  const gpsByTicket = new Map<string, { lat: number; lng: number; ts: string | null }>()
+  const misses = tickets.filter(t => !gps.has(t.reg_number))
+  if (misses.length) {
+    const idx = plateIndex(await plateMapRows(sb, misses.map(t => t.reg_number), misses.map(t => t.bike_id)))
+    const chOf = new Map<string, string>()
+    for (const t of misses) { const ch = idx.chassisOf(t.reg_number, t.bike_id); if (ch) chOf.set(t.id, ch) }
+    const chassis = [...new Set(chOf.values())]
+    const byCh = new Map<string, { lat: number; lng: number; ts: string | null }>()
+    for (let i = 0; i < chassis.length; i += 200) {
+      const { data: g } = await sb.from('bike_location_cache')
+        .select('chassis_number,lat,lng,baas_location_time')
+        .in('chassis_number', chassis.slice(i, i + 200))
+      for (const r of (g ?? [])) {
+        if (r.lat != null && r.lng != null) byCh.set(normPlate(r.chassis_number), { lat: Number(r.lat), lng: Number(r.lng), ts: r.baas_location_time })
+      }
+    }
+    for (const [id, ch] of chOf) { const p = byCh.get(ch); if (p) gpsByTicket.set(id, p) }
+  }
+
   const now = new Date().toISOString()
   const rows = tickets.map(t => {
-    const p = gps.get(t.reg_number)
+    const p = gps.get(t.reg_number) ?? gpsByTicket.get(t.id)
     return {
       ticket_id: t.id, bike_id: t.bike_id, reg_number: t.reg_number,
       city_id: t.city_id, city_name: t.city_name, zone: t.zone, status: t.status,
@@ -211,12 +335,13 @@ Deno.serve(async (_req) => {
   const t0 = Date.now()
   const sb = createClient(SB_URL, SB_KEY, { auth: { autoRefreshToken: false, persistSession: false } })
   let totalChanged = 0
+  retried.length = 0
 
   try {
     // ── Parallel fetch Q1 + Q2 (was sequential — caused 55s+55s > 60s timeout) ──
     const [q1Result, q2Result] = await Promise.allSettled([
-      fetch(Q1_URL, { signal: AbortSignal.timeout(45000) }).then(r => r.ok ? r.text() : Promise.reject(new Error(`Q1 ${r.status}`))),
-      fetch(Q2_URL, { signal: AbortSignal.timeout(45000) }).then(r => r.ok ? r.text() : Promise.reject(new Error(`Q2 ${r.status}`))),
+      fetchCsvRetry(Q1_URL, 'Q1'),
+      fetchCsvRetry(Q2_URL, 'Q2'),
     ])
 
     const q1Text = q1Result.status === 'fulfilled' ? q1Result.value : null
@@ -249,7 +374,13 @@ Deno.serve(async (_req) => {
       const { data: blocked } = await sb
         .from('recovery_blocked_vehicles')
         .select('reg_number')
-      const blockedSet = new Set((blocked ?? []).map((r: any) => r.reg_number.trim().toUpperCase()))
+      const blockedSet = new Set((blocked ?? []).map((r: any) => normPlate(r.reg_number)))
+      // Task 15: a blocked bike stays blocked under either plate (all its plates + its bike_id).
+      const blockedBikeIds = new Set<number>()
+      for (const r of await plateMapRows(sb, [...blockedSet], [], true)) {
+        blockedSet.add(r.reg_number)
+        if (r.bike_id != null) blockedBikeIds.add(Number(r.bike_id))
+      }
 
       // Load existing open tickets to avoid duplicates (anchor = source_ops_log_id)
       const { data: existingTickets, error: existingErr } = await sb
@@ -266,7 +397,8 @@ Deno.serve(async (_req) => {
         const regNumber = str(row['reg_number'])
         const sourceOpsLogId = str(row['source_ops_log_id'])
         if (!regNumber || !sourceOpsLogId) { diag.skippedNoId++; if (!diag.sampleRow) diag.sampleRow = { reason: 'noId', keys: Object.keys(row).slice(0,5), reg: row['reg_number'], id: row['source_ops_log_id'] }; continue }
-        if (blockedSet.has(regNumber.toUpperCase())) { diag.skippedBlocked++; continue }
+        const rowBikeId = num(row['bike_id'])
+        if (blockedSet.has(normPlate(regNumber)) || (rowBikeId != null && blockedBikeIds.has(Number(rowBikeId)))) { diag.skippedBlocked++; continue }
         if (existingAnchors.has(sourceOpsLogId)) { diag.skippedExists++; continue }
 
         const bikeId = num(row['bike_id'])
@@ -309,7 +441,7 @@ Deno.serve(async (_req) => {
         // Log creation events + auto-assign to nearest zone centroid (if zone-cluster ran today)
         const { data: newTickets } = await sb
           .from('recovery_tickets')
-          .select('id, source_ops_log_id, reg_number, city_name')
+          .select('id, source_ops_log_id, bike_id, reg_number, city_name')
           .in('source_ops_log_id', toInsert.map(t => t.source_ops_log_id))
 
         if (newTickets?.length) {
@@ -343,6 +475,24 @@ Deno.serve(async (_req) => {
               .filter((g: any) => g.lat != null && g.lng != null)
               .map((g: any) => [g.reg_number, { lat: Number(g.lat), lng: Number(g.lng) }])
             )
+            // Task 15: new tickets whose plate is not in the location feed -> chassis via the map.
+            const newMisses = (newTickets as any[]).filter(t => t.reg_number && !newGpsMap.has(t.reg_number))
+            if (newMisses.length) {
+              const idx = plateIndex(await plateMapRows(sb, newMisses.map(t => t.reg_number), newMisses.map(t => t.bike_id)))
+              const chOf = new Map<string, string>()
+              for (const t of newMisses) { const ch = idx.chassisOf(t.reg_number, t.bike_id); if (ch) chOf.set(t.reg_number, ch) }
+              const chassis = [...new Set(chOf.values())]
+              const byCh = new Map<string, { lat: number; lng: number }>()
+              for (let i = 0; i < chassis.length; i += 200) {
+                const { data: g } = await sb.from('bike_location_cache')
+                  .select('chassis_number, lat, lng')
+                  .in('chassis_number', chassis.slice(i, i + 200))
+                for (const r of (g ?? []) as any[]) {
+                  if (r.lat != null && r.lng != null) byCh.set(normPlate(r.chassis_number), { lat: Number(r.lat), lng: Number(r.lng) })
+                }
+              }
+              for (const [reg, ch] of chOf) { const p = byCh.get(ch); if (p) newGpsMap.set(reg, p) }
+            }
 
             const nowIsoStr = new Date().toISOString()
             for (const ticket of newTickets as any[]) {
@@ -463,8 +613,9 @@ Deno.serve(async (_req) => {
     const fetchErrors = [q1Err && `Q1: ${q1Err}`, q2Err && `Q2: ${q2Err}`].filter(Boolean).join('; ')
     // sync_heartbeats CHECK allows only 'success'/'failure'. Any failed fetch → failure (with detail).
     const hbStatus = (q1Err || q2Err) ? 'failure' : 'success'
-    await writeHeartbeat(sb, hbStatus, Date.now() - t0, totalChanged, fetchErrors || null)
-    return new Response(JSON.stringify({ ok: hbStatus === 'success', changed: totalChanged, cached, fetchErrors: fetchErrors || null, diag }), {
+    const note = fetchErrors || (retried.length ? `retried ${retried.join('+')} once` : null)
+    await writeHeartbeat(sb, hbStatus, Date.now() - t0, totalChanged, note)
+    return new Response(JSON.stringify({ ok: hbStatus === 'success', changed: totalChanged, cached, fetchErrors: fetchErrors || null, retried, diag }), {
       headers: { 'Content-Type': 'application/json' }
     })
 

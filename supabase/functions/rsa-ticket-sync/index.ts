@@ -1,6 +1,84 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
+// v29 (2026-12-16, task 15 plate change): live location (live_lat/lng and rsa_ticket_locations)
+// falls back to plate -> vehicle_plate_map chassis -> bike_location_cache chassis when the
+// ticket's plate is not the one in the location feed (old BLRBD/NCRBD/HYDBD vs new KA plate).
+
+// ── Task 15 (16 Dec 2026): old and new plates of one bike count as one vehicle ──
+// vehicle_plate_map (Supabase SQL 63, refreshed daily 06:40 IST) lists every plate a bike has
+// carried (BLRBD / NCRBD / HYDBD -> KA05AT / KA05AS), normalised to upper-case letters and digits,
+// with its chassis and bike_id. These lookups never throw: on an error they return nothing and
+// the caller keeps its plate-only result.
+type PlateRow = { vehicle_key: string; chassis_number: string | null; bike_id: number | null; reg_number: string }
+const normPlate = (s: unknown): string => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+async function plateMapRows(sb: any, plates: unknown[], bikeIds: unknown[] = [], withSiblings = false): Promise<PlateRow[]> {
+  const COLS = 'vehicle_key,chassis_number,bike_id,reg_number'
+  const out = new Map<string, PlateRow>()
+  const add = (rows: any[] | null) => { for (const r of rows ?? []) out.set(`${r.vehicle_key}|${r.reg_number}`, r as PlateRow) }
+  try {
+    const ps = [...new Set(plates.map(normPlate).filter(p => p.length >= 4))]
+    const bs = [...new Set(bikeIds.map(Number).filter(n => Number.isFinite(n) && n > 0))]
+    for (let i = 0; i < ps.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('reg_number', ps.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    for (let i = 0; i < bs.length; i += 300) {
+      const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('bike_id', bs.slice(i, i + 300))
+      if (error) throw error
+      add(data)
+    }
+    if (withSiblings) {
+      const keys = [...new Set([...out.values()].map(r => r.vehicle_key))]
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data, error } = await sb.from('vehicle_plate_map').select(COLS).in('vehicle_key', keys.slice(i, i + 200))
+        if (error) throw error
+        add(data)
+      }
+    }
+  } catch (e) {
+    console.error('vehicle_plate_map lookup failed; plate-only matching:', (e as any)?.message ?? e)
+    return []
+  }
+  return [...out.values()]
+}
+
+// Lookups by bike_id (preferred) or plate. A plate or bike_id that points to two vehicles is
+// left out rather than guessed.
+function plateIndex(rows: PlateRow[]) {
+  const byPlate = new Map<string, PlateRow | null>()
+  const byBike = new Map<number, PlateRow | null>()
+  const chassisOfKey = new Map<string, string>()
+  const platesOfKey = new Map<string, Set<string>>()
+  const put = <K>(m: Map<K, PlateRow | null>, k: K, r: PlateRow) => {
+    const o = m.get(k)
+    m.set(k, o === undefined || (o && o.vehicle_key === r.vehicle_key) ? r : null)
+  }
+  for (const r of rows) {
+    put(byPlate, r.reg_number, r)
+    if (r.bike_id != null) put(byBike, Number(r.bike_id), r)
+    if (r.chassis_number) chassisOfKey.set(r.vehicle_key, normPlate(r.chassis_number))
+    if (!platesOfKey.has(r.vehicle_key)) platesOfKey.set(r.vehicle_key, new Set())
+    platesOfKey.get(r.vehicle_key)!.add(r.reg_number)
+  }
+  const keyOf = (plate: unknown, bikeId?: unknown): string | null => {
+    const b = bikeId != null && bikeId !== '' ? byBike.get(Number(bikeId)) : undefined
+    if (b) return b.vehicle_key
+    return byPlate.get(normPlate(plate))?.vehicle_key ?? null
+  }
+  return {
+    keyOf,
+    chassisOf: (plate: unknown, bikeId?: unknown): string | null => {
+      const k = keyOf(plate, bikeId)
+      return k ? chassisOfKey.get(k) ?? null : null
+    },
+    platesOf: (key: string | null): Set<string> => (key ? platesOfKey.get(key) : undefined) ?? new Set(),
+  }
+}
+// ── end task 15 helper ──
+
 const METABASE_URL  = "http://metabaselatest-dy7gqwqrma-el.a.run.app/api/public/card/f79c5050-213f-4a6e-962f-1369de907cdb/query/json?parameters=%5B%5D";
 const SUPABASE_URL  = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY   = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -170,6 +248,24 @@ Deno.serve(async (req: Request) => {
       (liveRows || []).forEach((row: any) => {
         if (row.reg_number) liveLocMap[row.reg_number] = { lat: row.lat, lng: row.lng };
       });
+      // Task 15: plates not in the location feed -> the same bike's chassis via vehicle_plate_map.
+      try {
+        const missPlates = [...new Set(openTickets.map((r: any) => r.reg_number).filter((p: string) => !liveLocMap[p]))] as string[];
+        if (missPlates.length > 0) {
+          const idx = plateIndex(await plateMapRows(sb, missPlates));
+          const chOf = new Map<string, string>();
+          for (const p of missPlates) { const ch = idx.chassisOf(p); if (ch) chOf.set(p, ch); }
+          const chassis = [...new Set(chOf.values())];
+          const byCh: Record<string, { lat: number; lng: number }> = {};
+          for (let i = 0; i < chassis.length; i += 200) {
+            const { data: g } = await sb.from('bike_location_cache')
+              .select('chassis_number,lat,lng')
+              .in('chassis_number', chassis.slice(i, i + 200));
+            (g || []).forEach((row: any) => { if (row.chassis_number) byCh[normPlate(row.chassis_number)] = { lat: row.lat, lng: row.lng }; });
+          }
+          for (const [p, ch] of chOf) { if (byCh[ch]) liveLocMap[p] = byCh[ch]; }
+        }
+      } catch (e) { console.error('plate map fallback error:', String(e)); }
       records.forEach((r: any) => {
         if (r.status !== 'DONE' && liveLocMap[r.reg_number]) {
           r.live_lat = liveLocMap[r.reg_number].lat;
@@ -178,8 +274,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // 2.1: Upsert on ticket_number (PK) — no more delete+reinsert
-    // Stops Realtime churn; preserves rows not in current sync window
+    // 2.1: Upsert on ticket_number (PK)
     const BATCH = 200;
     for (let i = 0; i < records.length; i += BATCH) {
       const { error } = await sb.from('rsa_tickets_cache')
@@ -187,11 +282,10 @@ Deno.serve(async (req: Request) => {
       if (error) throw new Error(`Upsert error: ${error.message}`);
     }
 
-    // 2.2: Backfill action_taken from ticket_events (resolution_type of last 'completed' event)
+    // 2.2: Backfill action_taken from ticket_events
     try {
       const doneNos = records.filter((r: any) => r.status === 'DONE').map((r: any) => r.ticket_number);
       if (doneNos.length > 0) {
-        // Fetch last completed event per ticket (order desc, get first per ticket)
         const { data: evRows } = await sb
           .from('ticket_events')
           .select('ticket_number,resolution_type')
@@ -201,7 +295,6 @@ Deno.serve(async (req: Request) => {
           .order('created_at', { ascending: false });
 
         if (evRows && evRows.length > 0) {
-          // Dedupe: keep first (latest) per ticket
           const seen = new Set<string>();
           const updates: { ticket_number: string; action_taken: string }[] = [];
           for (const ev of evRows) {
@@ -210,7 +303,6 @@ Deno.serve(async (req: Request) => {
               updates.push({ ticket_number: ev.ticket_number, action_taken: ev.resolution_type });
             }
           }
-          // Batch update action_taken
           for (const upd of updates) {
             await sb.from('rsa_tickets_cache')
               .update({ action_taken: upd.action_taken })
