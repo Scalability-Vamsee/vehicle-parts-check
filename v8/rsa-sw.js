@@ -1,6 +1,6 @@
 // RSA Warroom — Service Worker (install-only, no offline caching of dynamic data)
-const CACHE = 'rsa-warroom-v1';
-const PRECACHE = ['rsa.html', 'rsa-manifest.json', 'logo.jpg'];
+const CACHE = 'rsa-warroom-v2';
+const PRECACHE = ['rsa.html', 'rsa-manifest.json', 'logo.jpg', 'plates.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

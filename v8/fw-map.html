@@ -19,6 +19,7 @@ if(FW_EMBED)document.documentElement.classList.add('embed');
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -636,9 +637,13 @@ function speedoPopup(b){
     '</div>';
 }
 
+// Task 15 (Dec 2026): old (BLRBD/NCRBD/HYDBD) and new (KA) plate are one bike: the search also
+// matches the bike's other plate and its chassis (plates.js, vehicle_plate_map).
+var FW_PLATES=FPPlates.filterSet(function(){return {url:SB_URL,anon:ANON_KEY,token:K};},function(){renderFiltered();});
 function renderFiltered(){
   var raw=(document.getElementById('search-input').value||'').trim();
   var q=normReg(raw);
+  var pix=raw&&typeof FW_PLATES==='function'?FW_PLATES(raw):null;
   var qPhone=normPhone(raw);
   var hub=document.getElementById('hub-filter').value;
   markerGroup.clearLayers();
@@ -651,7 +656,7 @@ function renderFiltered(){
       var ch=normReg(b.chassis);
       var ph=normPhone(b.rider_phone||'');
       var nameMatch=(b.rider_name||'').toLowerCase().indexOf(raw.toLowerCase())>-1;
-      if(reg.indexOf(q)<0&&ch.indexOf(q)<0&&(ph===''||ph.indexOf(qPhone)<0)&&!nameMatch)return false;
+      if(reg.indexOf(q)<0&&ch.indexOf(q)<0&&(ph===''||ph.indexOf(qPhone)<0)&&!nameMatch&&!(pix&&pix.hit(b.reg,b.chassis)))return false;
     }
     return true;
   });

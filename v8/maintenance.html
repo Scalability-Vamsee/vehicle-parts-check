@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <style>
 
 /* ── Auth Screen ── */
@@ -598,9 +599,17 @@ si.addEventListener('input',function(){
   rv.innerHTML='<div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>';
   t=setTimeout(function(){run(q);},300);
 });
+// Task 15 (Dec 2026): old (BLRBD/NCRBD/HYDBD) and new (KA) plate are one bike. The typed text is
+// resolved through vehicle_plate_map (plates.js), so either plate or the chassis (last 5+) finds the bike.
+var MNT_PIX=null;
 function run(q){
-  fetch(SB+'/rest/v1/vehicle_parts_check_flag?reg_number=ilike.'+encodeURIComponent('%'+q+'%')+'&limit=20&select=*&order=overall_urgency.asc',
-    {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}})
+  FPPlates.search(q,{url:SB,anon:ANON_KEY,token:K}).then(function(pix){
+    MNT_PIX=pix;
+    var ids=pix.list.map(function(v){return v.bike_id;}).filter(function(x){return x!=null;});
+    var f=ids.length?'or=(reg_number.ilike.'+encodeURIComponent('*'+q+'*')+',bike_id.in.('+ids.join(',')+'))':'reg_number=ilike.'+encodeURIComponent('%'+q+'%');
+    return fetch(SB+'/rest/v1/vehicle_parts_check_flag?'+f+'&limit=20&select=*&order=overall_urgency.asc',
+      {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}});
+  })
   .then(function(r){return r.json();})
   .then(function(d){
     if(!d||!d.length){
@@ -667,15 +676,22 @@ function renderCards(data){
   var regs=data.map(function(v){return v.reg_number;}).filter(Boolean);
   if(regs.length){
     var inClause=regs.map(function(r){return encodeURIComponent(r);}).join(',');
-    fetch(SB+'/rest/v1/fw_pending_cache?reg_number=in.('+regs.map(function(r){return '"'+r+'"';}).join(',')+')',
+    // Task 15: every plate + chassis of the listed bikes (FW list may still carry the old plate)
+    var pix=MNT_PIX||{byBike:{},of:function(){return null;}};
+    var vehOf=function(v){return pix.byBike[v.bike_id]||pix.of(v.reg_number);};
+    var allRegs=[],chs=[];
+    data.forEach(function(v){var x=vehOf(v);allRegs=allRegs.concat(x?x.plates:[v.reg_number]);if(x&&x.chassis)chs.push(x.chassis);});
+    var ids=data.map(function(v){return v.bike_id;}).filter(function(x){return x!=null;});
+    fetch(SB+'/rest/v1/fw_pending_cache?or=(reg_number.in.'+FPPlates.inList(allRegs)+(chs.length?',chassis_number.in.'+FPPlates.inList(chs):'')+')',
       {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}})
     .then(function(r){return r.json();})
     .then(function(fwRows){
       if(!fwRows||!fwRows.length)return;
-      var fwSet={};
-      fwRows.forEach(function(r){if(r.reg_number)fwSet[r.reg_number]=true;});
+      var fwSet={},fwCh={};
+      fwRows.forEach(function(r){if(r.reg_number)fwSet[r.reg_number]=true;if(r.chassis_number)fwCh[r.chassis_number]=true;});
       data.forEach(function(v){
-        if(!fwSet[v.reg_number])return;
+        var x=vehOf(v);
+        if(!fwSet[v.reg_number]&&!(x&&((x.chassis&&fwCh[x.chassis])||x.plates.some(function(p){return fwSet[p];}))))return;
         // Find the card's reg element and inject FW badge after it
         var cards=rv.querySelectorAll('.card');
         cards.forEach(function(el){
@@ -697,13 +713,15 @@ function renderCards(data){
     // from bike_status_cache (15-min Metabase sync of bike.vehicle_status +
     // bike.rental_status), distinct from last_service_hub which is where the last
     // BILLED job card happened, not where the bike sits today.
-    fetch(SB+'/rest/v1/bike_status_cache?reg_number=in.('+regs.map(function(r){return '"'+r+'"';}).join(',')+')&select=reg_number,status,hub_name',
+    fetch(SB+'/rest/v1/bike_status_cache?or=(reg_number.in.'+FPPlates.inList(regs)+(ids.length?',bike_id.in.('+ids.join(',')+')':'')+')&select=bike_id,reg_number,status,hub_name',
       {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}})
     .then(function(r){return r.json();})
     .then(function(statusRows){
       if(!statusRows||!statusRows.length)return;
-      var statusMap={};
-      statusRows.forEach(function(r){if(r.reg_number)statusMap[r.reg_number]=r;});
+      // Task 15: matched by bike_id (status cache may carry the other plate), keyed by the card's plate
+      var statusMap={},stByBike={},stByReg={};
+      statusRows.forEach(function(r){if(r.bike_id!=null)stByBike[r.bike_id]=r;if(r.reg_number)stByReg[r.reg_number]=r;});
+      data.forEach(function(v){var r=stByBike[v.bike_id]||stByReg[v.reg_number];if(r)statusMap[v.reg_number]=r;});
       var statusColors={
         'OOS':{bg:'#FEF2F2',border:'#FCA5A5',color:'#B91C1C'},
         'RFD':{bg:'#EFF6FF',border:'#93C5FD',color:'#1D4ED8'},
@@ -864,6 +882,7 @@ function card(v){
   flags+='</div>';
   return '<div class="card">'
     +'<div class="ch"><div><div class="reg">'+v.reg_number+'</div>'
+    +(function(){var x=MNT_PIX&&(MNT_PIX.byBike[v.bike_id]||MNT_PIX.of(v.reg_number));var o=x?x.plates.filter(function(p){return p!==v.reg_number;}):[];return o.length?'<div style="font-size:.7rem;color:#9CA3AF">Also '+o.join(', ')+'</div>':'';})()
     +'<div class="bid">Bike #'+v.bike_id+(v.dms_bike_model_id?' · '+(MODEL_NAMES[Number(v.dms_bike_model_id)]||('Model '+v.dms_bike_model_id))+' ('+(isDisc?'Disc':'Drum')+')'  :'')+'</div>'
     +(v.last_service_hub?'<div style="font-size:.7rem;color:#9CA3AF;margin-top:3px">🔧 Last Serviced: '+v.last_service_hub+'</div>':'')
     +'</div>'

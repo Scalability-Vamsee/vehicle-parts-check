@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Inter',sans-serif;background:#F8FAFC;color:#1E293B;height:100vh;display:flex;flex-direction:column;overflow:hidden}
@@ -509,6 +510,7 @@ function renderTickets(){
 
   ticketGroup.clearLayers();
   var bounds=[];
+  var _q0=(document.getElementById('search-input').value||'').trim();var pix=_q0&&typeof HO_PLATES==='function'?HO_PLATES(_q0):null; // task 15
   var filtered=_all.filter(function(t){
     if(!isOpen(t))return false;
     if(!inDateRange(t))return false;
@@ -519,7 +521,7 @@ function renderTickets(){
     if(hunterSel.length){var hm=hunterSel.some(function(v){return v==='NONE'?!t.assigned_hunter_id:t.assigned_hunter_id===v;});if(!hm)return false;}
     if(_zoneFilter!=='ALL'&&t.zone!==_zoneFilter)return false;
     var q=(document.getElementById('search-input').value||'').trim().toLowerCase();
-    if(q&&!(t.reg_number||'').toLowerCase().includes(q))return false;
+    if(q&&!(t.reg_number||'').toLowerCase().includes(q)&&!(pix&&pix.hit(t.reg_number,null,t.bike_id)))return false;
     return true;
   });
   _filtered=filtered;
@@ -576,11 +578,15 @@ function flashCritical(){
   if(bounds.length===1)leafMap.setView(bounds[0],15,{animate:true});else leafMap.fitBounds(L.latLngBounds(bounds).pad(0.25),{animate:true,maxZoom:14});
   setTimeout(function(){leafMap.removeLayer(fg);},5000);
 }
+// Task 15 (Dec 2026): old (BLRBD/NCRBD/HYDBD) and new (KA) plate are one bike: search also
+// matches the other plate and the chassis (plates.js, vehicle_plate_map), tickets by bike_id.
+var HO_PLATES=FPPlates.filterSet(function(){return {url:SB_URL,anon:ANON_KEY,token:K};},function(){searchZoom();});
 function searchZoom(){
   var q=(document.getElementById('search-input').value||'').trim().toLowerCase();
   renderTickets();
   if(!q)return;
-  var m=_all.find(function(t){return (t.reg_number||'').toLowerCase().includes(q)&&validLL(t.display_lat,t.display_lng);});
+  var pix=typeof HO_PLATES==='function'?HO_PLATES(q):null;
+  var m=_all.find(function(t){return ((t.reg_number||'').toLowerCase().includes(q)||(pix&&pix.hit(t.reg_number,null,t.bike_id)))&&validLL(t.display_lat,t.display_lng);});
   if(!m)return;
   leafMap.setView([m.display_lat,m.display_lng],16,{animate:true});
   var hl=L.circleMarker([m.display_lat,m.display_lng],{radius:22,color:'#F59E0B',weight:3,fillOpacity:0,opacity:.9}).addTo(leafMap);
@@ -712,7 +718,10 @@ async function loadTicketEvents(){
   document.getElementById('tp-events').innerHTML='';document.getElementById('tp-ticket-info').textContent='';
   try{
     // find ticket by reg
-    var tRes=await fetch(SB_URL+'/rest/v1/recovery_tickets?select=id,reg_number,status,zone,assigned_hunter_id,marked_at_utc&reg_number=eq.'+encodeURIComponent(reg)+'&order=marked_at_utc.desc&limit=1',{headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}});
+    // task 15: the ticket may be under the bike's other plate: match every plate + bike_id
+    var pv=(await FPPlates.resolve([reg],{url:SB_URL,anon:ANON_KEY,token:K})).best;
+    var tf=pv?'or=(reg_number.in.'+FPPlates.inList(pv.plates.concat([reg]))+(pv.bike_id!=null?',bike_id.eq.'+pv.bike_id:'')+')':'reg_number=eq.'+encodeURIComponent(reg);
+    var tRes=await fetch(SB_URL+'/rest/v1/recovery_tickets?select=id,reg_number,status,zone,assigned_hunter_id,marked_at_utc&'+tf+'&order=marked_at_utc.desc&limit=1',{headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}});
     var td=tRes.ok?await tRes.json():[];var ticket=td[0];
     if(!ticket){document.getElementById('tp-ticket-info').textContent='No ticket found for '+reg+'.';btn.disabled=false;btn.textContent='Show Events';return;}
     var eRes=await fetch(SB_URL+'/rest/v1/recovery_ticket_events?select=event_type,created_at,metadata&ticket_id=eq.'+ticket.id+'&order=created_at.asc&limit=200',{headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}});

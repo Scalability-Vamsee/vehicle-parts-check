@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <style>
 #auth-screen{position:fixed;inset:0;z-index:1000;background:linear-gradient(135deg,#1A1A2E 0%,#0f2460 100%);display:flex;align-items:center;justify-content:center;font-family:'Inter',sans-serif;}
 #auth-screen.hidden{display:none!important}
@@ -318,7 +319,7 @@ body.pinned #hbg{display:none}
 
       <div class="filter-divider"></div>
       <span class="filter-label">Reg #</span>
-      <input id="regFilter" type="text" class="filter-input" style="width:140px;text-transform:uppercase" placeholder="e.g. BLRBD" oninput="renderContent()"/>
+      <input id="regFilter" type="text" class="filter-input" style="width:140px;text-transform:uppercase" placeholder="Plate or chassis" oninput="renderContent()"/>
 
       <button class="filter-clear" onclick="clearFilters()">✕ Clear</button>
       <span class="filter-result-count" id="filter-count"></span>
@@ -568,6 +569,7 @@ function statusBadge(status){
 }
 
 // ── Render (flat table) ───────────────────────────────────────────────
+var BS_PLATES=FPPlates.filterSet(function(){return {url:SB_URL,anon:ANON_KEY,token:K};},function(){renderContent();});
 function renderContent(){
   var statusRaw=document.getElementById('statusFilter').value;
   var regRaw=document.getElementById('regFilter').value.trim().toUpperCase();
@@ -575,7 +577,9 @@ function renderContent(){
   var data=allData.slice();
   if(selectedHubs.size>0)data=data.filter(function(r){return selectedHubs.has(r.hub_name);});
   if(statusRaw)data=data.filter(function(r){return r.status===statusRaw;});
-  if(regRaw)data=data.filter(function(r){return (r.reg_number||'').indexOf(regRaw)>=0;});
+  // Task 15: either plate or the chassis matches the bike (plates.js, vehicle_plate_map)
+  var pix=regRaw&&typeof BS_PLATES==='function'?BS_PLATES(regRaw):null;
+  if(regRaw)data=data.filter(function(r){return (r.reg_number||'').indexOf(regRaw)>=0||(pix&&pix.hit(r.reg_number,null,r.bike_id));});
 
   // Sort
   data.sort(function(a,b){
@@ -667,10 +671,12 @@ function toggleJC(reg,safeReg){
   var inner=document.getElementById('jcx'+safeReg+'i');
   if(JC_CACHE[reg]){renderJCExpand(inner,reg,JC_CACHE[reg]);return;}
   inner.innerHTML='<div style="text-align:center;padding:20px;color:var(--muted)"><span class="dot"></span><span class="dot" style="animation-delay:.15s"></span><span class="dot" style="animation-delay:.3s"></span></div>';
-  // Step 1: get bike_id
-  fetch(SB_URL+'/rest/v1/vehicle_parts_check_flag?reg_number=eq.'+encodeURIComponent(reg)+'&select=bike_id&limit=1',
+  // Step 1: get bike_id (task 15: the row already carries it; the plate lookup is only a fallback,
+  // since the PM table may hold the bike under its other plate)
+  var known=(allData.filter(function(x){return x.reg_number===reg&&x.bike_id;})[0]||{}).bike_id;
+  (known?Promise.resolve([{bike_id:known}]):fetch(SB_URL+'/rest/v1/vehicle_parts_check_flag?reg_number=eq.'+encodeURIComponent(reg)+'&select=bike_id&limit=1',
     {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K}})
-  .then(function(r){return r.json();})
+  .then(function(r){return r.json();}))
   .then(function(d){
     if(!d||!d.length||!d[0].bike_id){
       inner.innerHTML='<p style="padding:16px;color:var(--muted);font-size:.8rem;text-align:center">No PM record found for '+reg+'</p>';return;

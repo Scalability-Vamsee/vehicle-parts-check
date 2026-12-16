@@ -14,6 +14,7 @@
 <link rel="manifest" href="trace-hunter-manifest.json"/>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="./plates.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{
@@ -494,21 +495,38 @@ async function loadData(){
   try{
     // My assigned tickets
     var{data:tickets,error}=await sb.from('recovery_tickets')
-      .select('id,reg_number,model_name,city_name,city_id,zone,status,marked_at_utc,call_status,last_user_name,last_user_phone,assigned_at,in_transit_at,mark_found_at')
+      .select('id,bike_id,reg_number,model_name,city_name,city_id,zone,status,marked_at_utc,call_status,last_user_name,last_user_phone,assigned_at,in_transit_at,mark_found_at')
       .eq('assigned_hunter_id',_userId)
       .not('status','in','(cancelled,at_hub)');
     if(error)throw error;
     _tickets=tickets||[];
 
     // GPS from bike_location_cache
+    // Task 15 (Dec 2026): the ticket may carry the bike's old (BLRBD/NCRBD/HYDBD) plate while the
+    // location feed has the new KA plate (or the other way round). Match by chassis through
+    // vehicle_plate_map (plates.js), plate as the fallback. _gpsMap stays keyed by the ticket plate.
     var regs=_tickets.map(function(t){return t.reg_number;}).filter(Boolean);
     var gpsMap={};
     if(regs.length){
-      var{data:gps}=await sb.from('bike_location_cache')
-        .select('reg_number,lat,lng,baas_location_time')
-        .in('reg_number',regs);
+      var pix=await FPPlates.resolve(regs,{url:SB_URL,anon:ANON_KEY,token:K});
+      var vehOf=function(t){return (t.bike_id!=null&&pix.byBike[t.bike_id])||pix.of(t.reg_number);};
+      var allRegs=regs.slice(),chs=[];
+      _tickets.forEach(function(t){var v=vehOf(t);if(v){allRegs=allRegs.concat(v.plates);if(v.chassis)chs.push(v.chassis);}});
+      var q=sb.from('bike_location_cache').select('chassis_number,reg_number,lat,lng,baas_location_time');
+      q=chs.length?q.or('reg_number.in.('+allRegs.join(',')+'),chassis_number.in.('+chs.join(',')+')'):q.in('reg_number',regs);
+      var{data:gps}=await q;
+      var byReg={},byCh={};
       (gps||[]).forEach(function(g){
-        if(g.lat!=null&&g.lng!=null&&validLL(+g.lat,+g.lng))gpsMap[g.reg_number]={lat:+g.lat,lng:+g.lng,ts:g.baas_location_time};
+        if(g.lat!=null&&g.lng!=null&&validLL(+g.lat,+g.lng)){
+          var o={lat:+g.lat,lng:+g.lng,ts:g.baas_location_time};
+          if(g.reg_number)byReg[g.reg_number]=o;
+          if(g.chassis_number)byCh[g.chassis_number]=o;
+        }
+      });
+      _tickets.forEach(function(t){
+        var v=vehOf(t);
+        var g=(v&&v.chassis&&byCh[v.chassis])||byReg[t.reg_number]||(v&&v.plates.map(function(p){return byReg[p];}).filter(Boolean)[0]);
+        if(g&&t.reg_number)gpsMap[t.reg_number]=g;
       });
     }
     _gpsMap=gpsMap;
