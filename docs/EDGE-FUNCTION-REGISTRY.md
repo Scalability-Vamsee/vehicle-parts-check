@@ -49,9 +49,9 @@ All active Supabase edge functions for the FleetPro project (`clkfvmmlgwcvntxnol
 
 | Edge Function | Public Card UUID | Actual Metabase Query Link | Frequency | Remarks |
 |---|---|---|---|---|
-| `recovery-ticket-sync` | Q1: `8ef20d85-0485-4e85-b25a-9d7c96279d8e` · Q2: `67f2823d-e46c-49c0-90c1-51c8bc9e8340` | _(backfill)_ | Every 5 min | New ticket creation (Q1) + open reconciliation (Q2); Step 3 rebuilds `recovery_tickets_cache` with GPS pre-joined |
-| `recovery-blocked-sync` | — (Google Sheets) | — | Daily 12:30 IST | Blocked vehicles (police station / impounded) sync from Google Sheet |
-| `zone-cluster` | — (internal DB) | — | Daily 12:35 IST | Balanced k-means + Voronoi (d3-delaunay) zone clustering; reads `roster_template`; writes `zone_configs` |
+| `recovery-ticket-sync` (**retired 17 Dec 2026, unscheduled**) | Q1: `8ef20d85-0485-4e85-b25a-9d7c96279d8e` · Q2: `67f2823d-e46c-49c0-90c1-51c8bc9e8340` | _(backfill)_ | Every 5 min | New ticket creation (Q1) + open reconciliation (Q2); Step 3 rebuilds `recovery_tickets_cache` with GPS pre-joined |
+| `recovery-blocked-sync` (**retired 17 Dec 2026, unscheduled**) | — (Google Sheets) | — | Was daily 18:00 IST | Blocked vehicles (police station / impounded) sync from Google Sheet |
+| `zone-cluster` (**retired 17 Dec 2026, unscheduled**) | — (internal DB) | — | Was daily 18:05 IST | Balanced k-means + Voronoi (d3-delaunay) zone clustering; reads `roster_template`; writes `zone_configs` |
 
 ---
 
@@ -93,7 +93,7 @@ All active Supabase edge functions for the FleetPro project (`clkfvmmlgwcvntxnol
 
 | Edge Function | Public Card UUID | Actual Metabase Query Link | Frequency | Remarks |
 |---|---|---|---|---|
-| `metabase-sync` | `0d3d2aec-25c0-4ef7-bffa-38b2575fd496` | _(backfill)_ | Every hour (:00) | Vehicle parts check / PM flag data sync |
+| `metabase-sync` | `0d3d2aec-25c0-4ef7-bffa-38b2575fd496` | _(backfill)_ | Every hour (:00 UTC = :30 IST) | Vehicle parts check / PM flag data sync. v41 (17 Dec 2026): rows sent as value arrays to RPC `vpcf_upsert_rows` (migration 20261217000001); full 15,747-bike load in one run (was cut off by the 2 s CPU limit after ~12,500) |
 | `sync-hr-employees` | — (Google Sheets `17-Ix-tVo2ekew5dogOFm9K8XsuMsdCb0MjQcnQGdxFs`, gid `572681529`) | — | Daily 18:30 IST | HR employee roster → `hr_employees` (login gates + feature access) |
 | `admin-cron` | — | — | On-demand | Admin utility cron tasks |
 | `admin-create-tech` | — | — | On-demand | Creates new technician accounts |

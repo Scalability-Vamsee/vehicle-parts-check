@@ -237,6 +237,10 @@ SELECT cron.schedule(
 --   12:35 UTC → zone-cluster           (Step 1: k-means + assignment)
 -- ============================================================
 
+-- RETIRED 17 Dec 2026: jobs T1 to T3 below (ids 22, 23, 24) were unscheduled at 01:00 IST
+-- (Trace & Hunter sunset). Kept here as a record only; do not re-run this block.
+-- To restore one, write a new job that reads the Vault secret service_role_key.
+
 -- JOB T1: recovery-ticket-sync (every 5 min)
 -- Opens new tickets from Q1; reconciles open tickets via Q2.
 -- verify_jwt=false on the edge fn.

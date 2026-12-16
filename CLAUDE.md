@@ -227,6 +227,8 @@ Uses `Prefer: count=exact` + `Range: 0-0` header to get counts without fetching 
 
 ## Trace & Hunter — Build Status
 
+> **Retired 17 Dec 2026** (Vamsee): the Trace & Hunter app is switched off. Cron jobs 22 `recovery-ticket-sync-5min`, 23 `recovery-blocked-sync-daily` and 24 `zone-cluster-daily` were unscheduled at 01:00 IST; the three edge functions stay deployed but unscheduled; `trace-ho.html` and `trace-hunter.html` show a retirement notice and `trace-hunter-sw.js` removes the installed Hunter app; the sidebar group "Recovery Operations" is gone. Tables (`recovery_tickets`, `recovery_tickets_cache`, `recovery_ticket_events`, `recovery_blocked_vehicles`, `zone_configs`, `hunter_locations`) are kept, not dropped. To restore a job, create a new one that reads the Vault secret `service_role_key`; never copy an old job command.
+
 Full spec in `Trace and Hunter/context.md`.
 
 > **2026-06-18 — Phase 1 fully deployed.** Two code passes pushed to GitHub and all Supabase changes applied:
