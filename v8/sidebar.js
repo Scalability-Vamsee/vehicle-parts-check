@@ -36,10 +36,6 @@
       { href:'./rsa.html',         icon:'🦺', label:'RSA Warroom',            feature:'rsa-warroom' },
       { href:'./rsa-tech.html',    icon:'📱', label:'RSA Tech App',           feature:'tech-app' },
     ]},
-    { label:'Recovery Operations', feature:'trace-ho', items:[
-      { href:'./trace-ho.html',    icon:'🎯', label:'Trace',                  feature:'trace-ho' },
-      { href:'./trace-hunter.html',icon:'📱', label:'Hunter',                 feature:'trace-hunter' },
-    ]},
     { label:'Incentives', feature:'incentive-tech', items:[
       { href:'./incentive.html',   icon:'🏆', label:'Technician Incentives',  feature:'incentive-tech' },
     ]},

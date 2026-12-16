@@ -1401,6 +1401,9 @@ Standalone FPI recovery ops product inside the FleetPro shell. **Purely additive
 - Mid-day auto-assign additions always stay `is_base_list = false`
 
 ### Edge Functions (all verify_jwt=false, deployed active)
+
+> **Retired 17 Dec 2026** (Vamsee): the Trace & Hunter app is switched off. Cron jobs 22 `recovery-ticket-sync-5min`, 23 `recovery-blocked-sync-daily` and 24 `zone-cluster-daily` were unscheduled at 01:00 IST; the three edge functions stay deployed but unscheduled; `trace-ho.html` and `trace-hunter.html` show a retirement notice and `trace-hunter-sw.js` removes the installed Hunter app; the sidebar group "Recovery Operations" is gone. Tables (`recovery_tickets`, `recovery_tickets_cache`, `recovery_ticket_events`, `recovery_blocked_vehicles`, `zone_configs`, `hunter_locations`) are kept, not dropped. To restore a job, create a new one that reads the Vault secret `service_role_key`; never copy an old job command.
+
 | Function | Schedule | Key logic |
 |----------|----------|-----------|
 | `recovery-ticket-sync` | `*/5 * * * *` | Q1: fetch marked bikes from Metabase → insert new tickets (skip blocked, skip existing anchors) → mid-day auto-assign if zone_configs exist for today (nearest centroid via Haversine). Q2: reconcile open tickets → cancel/in_transit/at_hub transitions |
