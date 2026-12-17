@@ -622,7 +622,10 @@ async function loadAndApplyPermissions(session){
     }
     window.FP_FEATURES=f;
     return true;
-  }catch(e){console.warn('[RSATech] perm check failed',e);return true;}
+  }catch(e){
+    // Fail closed: an error in the check never opens the app (was return true; QC item 22.18, 17 Dec 2026)
+    console.warn('[RSATech] perm check failed',e);window.location.href='index.html';return false;
+  }
 }
 
 // ── Boot ──

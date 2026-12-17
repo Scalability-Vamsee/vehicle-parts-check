@@ -390,16 +390,39 @@ async function sendMagicLink(){
 }
 document.getElementById('auth-email').addEventListener('keydown',function(e){if(e.key==='Enter')sendMagicLink();});
 async function signOut(){await sbClient.auth.signOut();document.getElementById('logout-btn').style.display='none';showAuthScreen();}
-async function loadAndApplyPermissions(userId){
+// Page feature: 'maintenance' (the same key as the Home tile). Checked BEFORE any data loads, on every sign-in path
+// (boot, INITIAL_SESSION, SIGNED_IN), and fails closed: no groups, a query error or a missing feature = back to Home
+// (QC item 22.18, 17 Dec 2026). Superadmin short-circuit: app_metadata.is_superadmin gets every feature, no DB query.
+var PAGE_FEATURE='maintenance';
+async function loadAndApplyPermissions(session){
   try{
-    var{data:r1}=await sbClient.from('user_groups').select('group_id').eq('user_id',userId);
-    if(!r1||!r1.length){window.location.href='./index.html';return;}
-    var{data:r2}=await sbClient.from('group_features').select('feature_key').in('group_id',r1.map(function(r){return r.group_id;}));
-    var f={};(r2||[]).forEach(function(r){f[r.feature_key]=true;});
-    if(!f['maintenance']){window.location.href='./index.html';return;}
+    if(session.user.app_metadata&&session.user.app_metadata.is_superadmin)return true;
+    var q1=await sbClient.from('user_groups').select('group_id').eq('user_id',session.user.id);
+    if(q1.error||!q1.data||!q1.data.length)return false;
+    var q2=await sbClient.from('group_features').select('feature_key').in('group_id',q1.data.map(function(r){return r.group_id;}));
+    if(q2.error)return false;
+    var f={};(q2.data||[]).forEach(function(r){f[r.feature_key]=true;});
+    if(!f[PAGE_FEATURE])return false;
     var v=document.getElementById('perm-veil');if(v)v.remove();
     document.querySelectorAll('[data-feature]').forEach(function(el){if(!f[el.getAttribute('data-feature')])el.style.display='none';});
-  }catch(e){console.warn('[FP] Permission check failed',e);}
+    return true;
+  }catch(e){console.warn('[FP] Permission check failed',e);return false;}
+}
+// One permission check per signed-in user per page load (boot and INITIAL_SESSION share it).
+var _permUser=null,_permP=null,_loadedUser=null;
+function pagePermission(session){
+  if(_permUser!==session.user.id){_permUser=session.user.id;_permP=loadAndApplyPermissions(session);}
+  return _permP;
+}
+// Permissions first, then show the page and load data. reload=false skips a second load for the same user.
+async function activateSession(session,reload){
+  var ok=await pagePermission(session);
+  if(!ok){window.location.href='./index.html';return false;}
+  hideAuthScreen();
+  var lb=document.getElementById('logout-btn');lb.style.display='block';lb.title='Signed in as '+(CURRENT_USER_EMAIL||'');
+  document.getElementById('fb-fab').style.display='flex';
+  if(reload||_loadedUser!==session.user.id){_loadedUser=session.user.id;loadBikeStatus();}
+  return true;
 }
 
 async function enforce24hReauth(userId){
@@ -422,8 +445,7 @@ async function enforce24hReauth(userId){
     if(!s2){showAuthScreen();return;}
     K=s2.access_token;CURRENT_USER_EMAIL=s2.user.email;
     logPageView(s2.user.email);
-    hideAuthScreen();document.getElementById('logout-btn').style.display='block';document.getElementById('fb-fab').style.display='flex';
-    loadBikeStatus();loadAndApplyPermissions(s2.user.id);
+    activateSession(s2,false);
   } else {showAuthScreen();}
   sbClient.auth.onAuthStateChange(async function(event,session){
     if((event==='SIGNED_IN'||event==='INITIAL_SESSION')&&session){
@@ -435,9 +457,8 @@ async function enforce24hReauth(userId){
       } else {
         K=session.access_token;CURRENT_USER_EMAIL=session.user.email;
       }
-      hideAuthScreen();document.getElementById('logout-btn').style.display='block';document.getElementById('logout-btn').title='Signed in as '+CURRENT_USER_EMAIL;document.getElementById('fb-fab').style.display='flex';
-      loadBikeStatus();
-    } else if(event==='SIGNED_OUT'){K=ANON_KEY;document.getElementById('logout-btn').style.display='none';showAuthScreen();}
+      await activateSession(event==='INITIAL_SESSION'?s2:session,event==='SIGNED_IN');
+    } else if(event==='SIGNED_OUT'){K=ANON_KEY;_permUser=null;_permP=null;_loadedUser=null;document.getElementById('logout-btn').style.display='none';showAuthScreen();}
     else if(event==='TOKEN_REFRESHED'&&session){K=session.access_token;}
   });
   /* Re-sync token when tab comes back into focus (background throttling fix) */
