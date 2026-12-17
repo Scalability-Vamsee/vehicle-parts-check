@@ -618,7 +618,7 @@ function renderPick(rows,q){
 //   last run at or before billing failed  → red   (billed after a failed validation)
 //   runs only after billing               → red   (validated after billing)
 //   no run in the window                  → amber (no validation within ±1 h)
-// Sources: jc_jc_status_log (JC created / Billed, ~90 days, IST text),
+// Sources: jc_jc_status_log (JC created / Billed or in-house 'closed', ~90 days, IST text),
 //          validation_check (DMS validation runs, created_at UTC; filled from 24 Nov 2026 + any import),
 //          bike_status_cache (live status + hub).
 var RFD_WINDOW_MS=3600000;
@@ -663,6 +663,9 @@ function fmtVsBill(d){
   return txt+(d<=0?' before billing':' after billing');
 }
 
+// In-house DMS job cards log 'closed' (exact, lower case) instead of 'Billed'; 'closed' = billed, the same rule as
+// sql/incentive_v9/lib/jc_points.cte.sql and Bounce SQL 61 (17 Dec 2026, QC item 22.9). 'Closed - Waiting for ...' is not billed.
+function isBilledStatus(s){return s==='Billed'||s==='closed';}
 // Pure: status log rows + validation rows → JC list, newest first. valStart = first time in validation_check.
 function buildJobCards(statusRows,valRows,valStart){
   var by={};
@@ -672,7 +675,7 @@ function buildJobCards(statusRows,valRows,valStart){
     var j=by[id]||(by[id]={id:id,dms:null,created:t,billed:null,billedBy:''});
     if(!j.dms&&r.dmsjcid)j.dms=String(r.dmsjcid);
     if(t<j.created)j.created=t;
-    if(r.new_status==='Billed'&&(j.billed==null||t<j.billed)){j.billed=t;j.billedBy=r.technician_name||'';}
+    if(isBilledStatus(r.new_status)&&(j.billed==null||t<j.billed)){j.billed=t;j.billedBy=r.technician_name||'';}
   });
   var vals=(valRows||[]).map(function(v){return {t:parseUtcToIst(v.created_at),result:v.result||'',by:v.ops_user_id};})
     .filter(function(v){return v.t!=null;}).sort(function(a,b){return a.t-b.t;});
