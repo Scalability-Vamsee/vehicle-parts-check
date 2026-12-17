@@ -1265,10 +1265,12 @@ document.addEventListener('click',function(e){
 
 // ── Data loading ──
 // Sync only triggered on manual Refresh — cron handles background sync every 2 min
+// 17 Dec 2026 (QC item 22.7): rsa-ticket-sync v30 needs the signed-in user's token (feature rsa-warroom or rsa-admin); the apikey alone gets 401.
 async function triggerSync(){
   try{
+    if(!K||K===ANON_KEY)return // not signed in yet: the 2-minute cron covers it
     fetch(SB_URL+'/functions/v1/rsa-ticket-sync',{
-      method:'POST',headers:{apikey:ANON_KEY,'Content-Type':'application/json'},body:'{}'
+      method:'POST',headers:{apikey:ANON_KEY,'Authorization':'Bearer '+K,'Content-Type':'application/json'},body:'{}'
     }).catch(function(){});
   }catch(e){}
 }

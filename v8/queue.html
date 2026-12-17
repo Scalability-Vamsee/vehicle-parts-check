@@ -549,12 +549,16 @@ document.addEventListener('click',function(e){
 // ── Load ──────────────────────────────────────────────────────────────
 async function loadQueue(){
   try{
-    var res=await fetch(SB_URL+'/rest/v1/oos_work_queue?select=id,hub,queue_position,reg_number,dms_jc_id,oos_since,days_in_oos,labour_items,has_parts,labour_mins,estimated_mins,cumulative_mins,parts_items&order=hub.asc,queue_position.asc&limit=10000',
+    var res=await fetch(SB_URL+'/rest/v1/oos_work_queue?select=id,hub,queue_position,reg_number,dms_jc_id,oos_since,days_in_oos,labour_items,has_parts,labour_mins,estimated_mins,cumulative_mins,parts_items,synced_at&order=hub.asc,queue_position.asc&limit=10000',
       {headers:{apikey:ANON_KEY,Authorization:'Bearer '+K,'Range':'0-9999'}});
     if(!res.ok)throw new Error('HTTP '+res.status);
     allData=await res.json();
-    if(allData.length>0&&allData[0].synced_at){
-      var d=new Date(allData[0].synced_at);
+    // synced_at was missing from the select, so the label always said "not yet synced" (QC item 22.17, 17 Dec 2026).
+    // Rows of one run differ by milliseconds: show the newest.
+    var lastSync=null;
+    allData.forEach(function(r){var t=r.synced_at?Date.parse(r.synced_at):NaN;if(!isNaN(t)&&(lastSync==null||t>lastSync))lastSync=t;});
+    if(lastSync!=null){
+      var d=new Date(lastSync);
       document.getElementById('synced').textContent='Last synced: '+d.toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
     } else {
       document.getElementById('synced').textContent='Queue not yet synced — check back after next hourly run';
