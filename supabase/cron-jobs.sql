@@ -415,3 +415,148 @@ SELECT cron.schedule(
   $$
 );
 --  36  | sync-hr-employees-daily | 30 18 * * * | hr_employees + incentive_technicians + jc_name_aliases (00:00 IST)
+
+-- ============================================================
+-- 2026-12-17 (item 22.7, Claude helper F2; Vamsee: "Add all QC pending to task list and go ahead"):
+-- 13 jobs now send the Vault secret service_role_key (read at run time; no key in the job or in this file).
+-- Before: jobs 30, 31, 33, 42, 47 sent no token; 44, 104, 105 the public anon key; 17, 36, 39, 117, 118 an inline
+-- service role key. The functions they call now have verify_jwt on and accept only a service_role token (plus, for
+-- bike-location-sync, jc-history-sync and rsa-ticket-sync, a signed-in user with the page's feature).
+-- Schedules, URLs, bodies and timeouts unchanged (the apikey header of 33 and 42 is dropped: not needed).
+-- Same pattern as Bounce sql/rrr_server/72_cron_service_role_for_checked_functions.sql. Never copy a live job's command.
+-- ============================================================
+
+-- JOB 17: rsa-ticket-sync-2min (*/2 * * * *) -> rsa-ticket-sync
+select cron.alter_job(
+  job_id  := 17,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/rsa-ticket-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 30: jc-booking-sync (*/15 * * * *) -> jc-booking-sync
+select cron.alter_job(
+  job_id  := 30,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/jc-booking-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 31: jc-ops-sync (4-59/5 * * * *) -> jc-ops-sync
+select cron.alter_job(
+  job_id  := 31,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/jc-ops-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 33: hub-location-sync-daily (30 0 * * *) -> hub-location-sync
+select cron.alter_job(
+  job_id  := 33,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/hub-location-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 36: sync-hr-employees-daily (30 18 * * *) -> sync-hr-employees
+select cron.alter_job(
+  job_id  := 36,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/sync-hr-employees',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 60000)$cmd$
+);
+
+-- JOB 39: bike-location-sync-5min (*/5 * * * *) -> bike-location-sync
+select cron.alter_job(
+  job_id  := 39,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/bike-location-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 42: rfd-check-sync-2h (1-59/5 * * * *) -> rfd-check-sync
+select cron.alter_job(
+  job_id  := 42,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/rfd-check-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 44: jc-failure-alert-10m (*/10 * * * *) -> jc-failure-alert
+select cron.alter_job(
+  job_id  := 44,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/jc-failure-alert',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 47: indofast-station-sync-daily (30 2 * * *) -> indofast-station-sync
+select cron.alter_job(
+  job_id  := 47,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/indofast-station-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb)$cmd$
+);
+
+-- JOB 104: jc-history-sync-recent-30d (15 */3 * * *) -> jc-history-sync
+select cron.alter_job(
+  job_id  := 104,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/jc-history-sync?start_offset_days=0&end_offset_days=30',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 120000)$cmd$
+);
+
+-- JOB 105: jc-history-sync-older-30-60d (45 */3 * * *) -> jc-history-sync
+select cron.alter_job(
+  job_id  := 105,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/jc-history-sync?start_offset_days=30&end_offset_days=60',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 120000)$cmd$
+);
+
+-- JOB 117: rsa-raw-sync-15min (*/15 * * * *) -> rsa-raw-sync
+select cron.alter_job(
+  job_id  := 117,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/rsa-raw-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{}'::jsonb,
+    timeout_milliseconds := 170000)$cmd$
+);
+
+-- JOB 118: rsa-raw-sync-nightly-full (30 21 * * *) -> rsa-raw-sync
+select cron.alter_job(
+  job_id  := 118,
+  command := $cmd$select net.http_post(
+    url     := 'https://clkfvmmlgwcvntxnolsv.supabase.co/functions/v1/rsa-raw-sync',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+                 'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
+    body    := '{"full": true}'::jsonb,
+    timeout_milliseconds := 170000)$cmd$
+);
