@@ -219,11 +219,17 @@ const LOCAL_PREVIEW=['localhost','127.0.0.1'].includes(location.hostname)&&new U
    so that folder is git-ignored and never committed). Never active on staging or production. */
 const REAL_LOCAL=LOCAL_PREVIEW&&['1','all','oct','nov'].includes(new URLSearchParams(location.search).get('real'));
 // 18 Dec (Shivani): technician picker grouped city -> hub -> names A-Z, not one mixed list per city
-function techOptsByHub(list,IMP){const hk=x=>String(x.hub||'').trim().toLowerCase();   // 18 Dec: 'Bellandur' and 'BELLANDUR' are one hub
-  return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=list.filter(x=>x.city===c&&(!IMP[x.name]||x.name===PICK_TECH));   // 18 Dec (Shivani): inactive people hidden
-  const lbl={};ps.forEach(x=>{const k=hk(x),h=String(x.hub||'').trim();if(h&&(!lbl[k]||(lbl[k]===lbl[k].toUpperCase()&&h!==h.toUpperCase())))lbl[k]=h;});
-  const hubs=[...new Set(ps.map(hk))].sort((a,z)=>!a?1:!z?-1:a.localeCompare(z));
-  return hubs.map(h=>`<optgroup label="${esc(c+' · '+(lbl[h]||'—'))}">${ps.filter(x=>hk(x)===h).sort((a,z)=>a.name.localeCompare(z.name)).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');}).join('');}
+function techOptsByHub(list,IMP){   // 18 Dec (Shivani): one group per hub whatever the spelling (Bilekhalli = Bilekahalli, HSR = HSR Layout ...); city from the hub; inactive people hidden
+  const HC={'Banaswadi':'Bangalore','Bellandur':'Bangalore','Bilekahalli':'Bangalore','Electronic City':'Bangalore','Hebbal':'Bangalore','Hoodi':'Bangalore','HSR Layout':'Bangalore','Indiranagar':'Bangalore','RR Nagar':'Bangalore','Yeshwanthpur':'Bangalore',
+    'Fathe nagar':'Hyderabad','Madhapur':'Hyderabad','Miyapur':'Hyderabad','Nagole':'Hyderabad','Sakinaka':'Mumbai','Gurugram':'NCR','Indirapuram':'NCR','Okhla':'NCR','Rohini':'NCR'};
+  const AL={bilekhalli:'Bilekahalli',hsr:'HSR Layout',yeshwantpur:'Yeshwanthpur',fatehnagar:'Fathe nagar','fateh nagar':'Fathe nagar',ecity:'Electronic City','e city':'Electronic City'};
+  const canon=h=>{const t=String(h||'').trim(),k=t.toLowerCase();if(!t)return '';if(AL[k])return AL[k];const f=Object.keys(HC).find(x=>x.toLowerCase()===k);return f||t;};
+  const OTHER='Other (no service hub)';   /* 18 Dec (Shivani): R&D, HO and an empty hub are not service hubs: one group at the end of the city */
+  const junk=x=>/^freelancer/i.test(x.name)||!!Object.keys(HC).find(h=>h.toLowerCase()===String(x.name).trim().toLowerCase());   /* rows whose name is a hub (RR Nagar, Rohini, Madhapur) or a freelancer are not technicians */
+  const ppl=list.filter(x=>(!IMP[x.name]&&!junk(x))||x.name===PICK_TECH).map(x=>{const h=canon(x.hub);const svc=!!HC[h]||h==='RSA Team';return {name:x.name,hub:svc?h:OTHER,city:HC[h]||x.city};});
+  return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=ppl.filter(x=>x.city===c);const lbl={};ps.forEach(x=>{const k=x.hub.toLowerCase();if(x.hub&&(!lbl[k]||(lbl[k]===lbl[k].toUpperCase()&&x.hub!==x.hub.toUpperCase())))lbl[k]=x.hub;});
+  const hubs=[...new Set(ps.map(x=>x.hub.toLowerCase()))].sort((a,z)=>a===OTHER.toLowerCase()?1:z===OTHER.toLowerCase()?-1:a.localeCompare(z));
+  return hubs.map(h=>`<optgroup label="${esc(c+' · '+(lbl[h]||'—'))}">${ps.filter(x=>x.hub.toLowerCase()===h).sort((a,z)=>a.name.localeCompare(z.name)).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');}).join('');}
 let ADMIN_PEOPLE=null;let IS_ADMIN=false;let SM_CITY='Bangalore';let ZIM=null;
 let REAL=null, PICK_TECH=null, PICK_CITY=null, PICK_SM=null, PICK_SK=null;
 let LANG='en', BUNDLE=null, WEEK=null, TAB='home';
