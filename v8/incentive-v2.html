@@ -218,6 +218,10 @@ const LOCAL_PREVIEW=['localhost','127.0.0.1'].includes(location.hostname)&&new U
 /* Real data, laptop only: ?demo=1&real=1 on localhost reads v8/_local/real_bundle.json (built from the read-only database login; holds staff names,
    so that folder is git-ignored and never committed). Never active on staging or production. */
 const REAL_LOCAL=LOCAL_PREVIEW&&['1','all','oct','nov'].includes(new URLSearchParams(location.search).get('real'));
+// 18 Dec (Shivani): technician picker grouped city -> hub -> names A-Z, not one mixed list per city
+function techOptsByHub(list,IMP){return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=list.filter(x=>x.city===c);
+  const hubs=[...new Set(ps.map(x=>x.hub||''))].sort((a,z)=>!a?1:!z?-1:a.localeCompare(z));
+  return hubs.map(h=>`<optgroup label="${esc(c+' · '+(h||'—'))}">${ps.filter(x=>(x.hub||'')===h).sort((a,z)=>a.name.localeCompare(z.name)).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');}).join('');}
 let ADMIN_PEOPLE=null;let IS_ADMIN=false;let SM_CITY='Bangalore';let SM_HUB=null,SM_HUBS=null;let ZIM=null;
 let REAL=null, PICK_TECH=null, PICK_CITY=null, PICK_SM=null, PICK_SK=null;
 let LANG='en', BUNDLE=null, WEEK=null, TAB='home';
@@ -604,7 +608,7 @@ function render(){
   const ps=document.getElementById('pick-sel');
   if(b.mode==='real-local'&&(ROLE==='tech'||ROLE==='sm')){ps.style.display='block';
     if(ROLE==='tech'){ps.onchange=e=>pickTech(e.target.value);
-      const IMP=inactiveMap()||{};ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${REAL.techs.filter(x=>x.city===c).sort((a,z)=>a.name.localeCompare(z.name)).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)} · ${esc(x.hub)}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');}
+      const IMP=inactiveMap()||{};ps.innerHTML=techOptsByHub(REAL.techs,IMP);}
     else if(REAL.roster){const sms=REAL.roster.filter(x=>x.role==='Service manager');if(!PICK_SM){const f=sms.find(x=>x.city===PICK_CITY);if(f)PICK_SM=f.name;}
       ps.onchange=e=>pickSm(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${sms.filter(x=>x.city===c).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SM?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('')}</optgroup>`).join('');}
     else{ps.onchange=e=>pickCity(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<option ${c===PICK_CITY?'selected':''}>${esc(c)}</option>`).join('');}
@@ -616,7 +620,7 @@ function render(){
         :`<option value="${esc(c)}" ${c===SM_CITY&&!SM_HUB?'selected':''}>${esc(c)}</option>`;}).join('');
   }else if(b.mode==='live'&&ADMIN_PEOPLE&&ADMIN_PEOPLE.length){ps.style.display='block';
     ps.onchange=async e=>{PICK_TECH=e.target.value;BUNDLE=await loadWeekBundle();WEEK=null;render();if(BUNDLE&&BUNDLE.current)loadWeekAndPrev(BUNDLE.current.week_start);};
-    const IMP=inactiveMap()||{};ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${ADMIN_PEOPLE.filter(x=>x.city===c).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)} · ${esc(x.hub||'')}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');
+    const IMP=inactiveMap()||{};ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,IMP);
   }else if(b.mode==='real-local'&&ROLE==='sk'&&b.skReal){ps.style.display='block';ps.onchange=e=>pickSk(e.target.value);
     ps.innerHTML=REAL.roster.filter(x=>x.role==='Store keeper').map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SK?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('');
   }else ps.style.display='none';
