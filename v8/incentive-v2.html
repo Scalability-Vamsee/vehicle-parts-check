@@ -622,7 +622,7 @@ function render(){
     else if(REAL.roster){const sms=REAL.roster.filter(x=>x.role==='Service manager');if(!PICK_SM){const f=sms.find(x=>x.city===PICK_CITY);if(f)PICK_SM=f.name;}
       ps.onchange=e=>pickSm(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${sms.filter(x=>x.city===c).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SM?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('')}</optgroup>`).join('');}
     else{ps.onchange=e=>pickCity(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<option ${c===PICK_CITY?'selected':''}>${esc(c)}</option>`).join('');}
-  }else if(liveAdmin&&ROLE==='sm'){ps.style.display='block';ps.onchange=async e=>{const[c,h]=e.target.value.split('|');SM_CITY=c;SM_HUB=h||null;try{BUNDLE=await loadWeekBundle();render();}catch(err){console.error(err);BUNDLE=null;renderNoData('smSoon');}};
+  }else if(liveAdmin&&ROLE==='sm'){ps.style.display='block';ps.onchange=async e=>{const[c,h]=e.target.value.split('|');if(!['Bangalore','NCR','Hyderabad','Mumbai'].includes(c))return;SM_CITY=c;SM_HUB=h||null;try{BUNDLE=await loadWeekBundle();render();}catch(err){console.error(err);BUNDLE=null;renderNoData('smSoon');}};
     // 4 Dec: after SQL 30 the admin picks a hub (each service manager is paid on their own hub); before it, a city as before
     const hubRows=(SM_HUBS||[]).filter(x=>x.hub&&x.hub!=='(city)');
     ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const hs=hubRows.filter(x=>x.city===c);
@@ -774,7 +774,7 @@ function weekMonday(d){const x=new Date(d+'T00:00:00Z');return addDays(d,-((x.ge
 /* 18 Dec (Shivani): on 'My week' the inactive check (weekly rows + Zimyo) finishes later; redo the admin list once it is known, so inactive people are hidden there too */
 let PICK_IN_WAIT=false;function pickInactiveWait(){if(PICK_IN_WAIT)return;PICK_IN_WAIT=true;let n=0;
   const tick=()=>{const m=inactiveMap(),ps=document.getElementById('pick-sel');
-    if(m){PICK_IN_WAIT=false;if(ps&&ADMIN_PEOPLE&&DATA_MODE==='live')ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,m);return;}
+    if(m){PICK_IN_WAIT=false;if(ps&&ADMIN_PEOPLE&&DATA_MODE==='live'&&ROLE==='tech')ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,m);return;}   /* 18 Dec: only in the technician view (it filled the service manager hub list with names) */
     if(++n<60)setTimeout(tick,2000);else PICK_IN_WAIT=false;};setTimeout(tick,1500);}
 function inactiveMap(){const m={};
   if(REAL_LOCAL&&REAL){const lastMon=addDays(REAL.as_of,-INACT_DAYS);   /* 14 Dec: last 15 days, job cards or Zimyo */
