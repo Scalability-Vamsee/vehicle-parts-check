@@ -225,7 +225,7 @@ function techOptsByHub(list,IMP){   // 18 Dec (Shivani): one group per hub whate
   const AL={bilekhalli:'Bilekahalli',hsr:'HSR Layout',yeshwantpur:'Yeshwanthpur',fatehnagar:'Fathe nagar','fateh nagar':'Fathe nagar',ecity:'Electronic City','e city':'Electronic City'};
   const canon=h=>{const t=String(h||'').trim(),k=t.toLowerCase();if(!t)return '';if(AL[k])return AL[k];const f=Object.keys(HC).find(x=>x.toLowerCase()===k);return f||t;};
   const OTHER='Other (no service hub)';   /* 18 Dec (Shivani): R&D, HO and an empty hub are not service hubs: one group at the end of the city */
-  const junk=x=>/^freelancer/i.test(x.name)||!!Object.keys(HC).find(h=>h.toLowerCase()===String(x.name).trim().toLowerCase());   /* rows whose name is a hub (RR Nagar, Rohini, Madhapur) or a freelancer are not technicians */
+  const junk=x=>/^freelancer/i.test(x.name)||/^rsa team$/i.test(String(x.hub||'').trim())||!!Object.keys(HC).find(h=>h.toLowerCase()===String(x.name).trim().toLowerCase());   /* rows whose name is a hub (RR Nagar, Rohini, Madhapur), freelancers and the RSA team (no incentive, rule R4; Shivani 18 Dec) are not shown */
   const ppl=list.filter(x=>(!IMP[x.name]&&!junk(x))||x.name===PICK_TECH).map(x=>{const h=canon(x.hub);const svc=!!HC[h]||h==='RSA Team';return {name:x.name,hub:svc?h:OTHER,city:HC[h]||x.city};});
   return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=ppl.filter(x=>x.city===c);const lbl={};ps.forEach(x=>{const k=x.hub.toLowerCase();if(x.hub&&(!lbl[k]||(lbl[k]===lbl[k].toUpperCase()&&x.hub!==x.hub.toUpperCase())))lbl[k]=x.hub;});
   const hubs=[...new Set(ps.map(x=>x.hub.toLowerCase()))].sort((a,z)=>a===OTHER.toLowerCase()?1:z===OTHER.toLowerCase()?-1:a.localeCompare(z));
@@ -606,7 +606,7 @@ function render(){
     else if(REAL.roster){const sms=REAL.roster.filter(x=>x.role==='Service manager');if(!PICK_SM){const f=sms.find(x=>x.city===PICK_CITY);if(f)PICK_SM=f.name;}
       ps.onchange=e=>pickSm(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<optgroup label="${esc(c)}">${sms.filter(x=>x.city===c).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SM?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('')}</optgroup>`).join('');}
     else{ps.onchange=e=>pickCity(e.target.value);ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<option ${c===PICK_CITY?'selected':''}>${esc(c)}</option>`).join('');}
-  }else if(liveAdmin&&ROLE==='sm'){ps.style.display='block';ps.onchange=async e=>{SM_CITY=e.target.value;try{BUNDLE=await loadWeekBundle();render();}catch(err){console.error(err);BUNDLE=null;renderNoData('smSoon');}};
+  }else if(liveAdmin&&ROLE==='sm'){ps.style.display='block';ps.onchange=async e=>{if(!['Bangalore','NCR','Hyderabad','Mumbai'].includes(e.target.value))return;SM_CITY=e.target.value;try{BUNDLE=await loadWeekBundle();render();}catch(err){console.error(err);BUNDLE=null;renderNoData('smSoon');}};
     ps.innerHTML=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>`<option ${c===SM_CITY?'selected':''}>${esc(c)}</option>`).join('');
   }else if(b.mode==='live'&&ADMIN_PEOPLE&&ADMIN_PEOPLE.length){ps.style.display='block';
     ps.onchange=async e=>{PICK_TECH=e.target.value;BUNDLE=await loadWeekBundle();WEEK=null;render();if(BUNDLE&&BUNDLE.current)loadWeekAndPrev(BUNDLE.current.week_start);};
@@ -727,7 +727,7 @@ function weekMonday(d){const x=new Date(d+'T00:00:00Z');return addDays(d,-((x.ge
 /* 18 Dec (Shivani): on 'My week' the inactive check (weekly rows + Zimyo) finishes later; redo the admin list once it is known, so inactive people are hidden there too */
 let PICK_IN_WAIT=false;function pickInactiveWait(){if(PICK_IN_WAIT)return;PICK_IN_WAIT=true;let n=0;
   const tick=()=>{const m=inactiveMap(),ps=document.getElementById('pick-sel');
-    if(m){PICK_IN_WAIT=false;if(ps&&ADMIN_PEOPLE&&DATA_MODE==='live')ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,m);return;}
+    if(m){PICK_IN_WAIT=false;if(ps&&ADMIN_PEOPLE&&DATA_MODE==='live'&&ROLE==='tech')ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,m);return;}   /* 18 Dec: only in the technician view (it filled the service manager hub list with names) */
     if(++n<60)setTimeout(tick,2000);else PICK_IN_WAIT=false;};setTimeout(tick,1500);}
 function inactiveMap(){const m={};
   if(REAL_LOCAL&&REAL){const lastMon=addDays(REAL.as_of,-INACT_DAYS);   /* 14 Dec: last 15 days, job cards or Zimyo */
