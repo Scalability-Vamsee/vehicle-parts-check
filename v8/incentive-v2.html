@@ -224,9 +224,11 @@ function techOptsByHub(list,IMP){   // 18 Dec (Shivani): one group per hub whate
     'Fathe nagar':'Hyderabad','Madhapur':'Hyderabad','Miyapur':'Hyderabad','Nagole':'Hyderabad','Sakinaka':'Mumbai','Gurugram':'NCR','Indirapuram':'NCR','Okhla':'NCR','Rohini':'NCR'};
   const AL={bilekhalli:'Bilekahalli',hsr:'HSR Layout',yeshwantpur:'Yeshwanthpur',fatehnagar:'Fathe nagar','fateh nagar':'Fathe nagar',ecity:'Electronic City','e city':'Electronic City'};
   const canon=h=>{const t=String(h||'').trim(),k=t.toLowerCase();if(!t)return '';if(AL[k])return AL[k];const f=Object.keys(HC).find(x=>x.toLowerCase()===k);return f||t;};
-  const ppl=list.filter(x=>!IMP[x.name]||x.name===PICK_TECH).map(x=>{const h=canon(x.hub);return {name:x.name,hub:h,city:HC[h]||x.city};});
+  const OTHER='Other (no service hub)';   /* 18 Dec (Shivani): R&D, HO and an empty hub are not service hubs: one group at the end of the city */
+  const junk=x=>/^freelancer/i.test(x.name)||!!Object.keys(HC).find(h=>h.toLowerCase()===String(x.name).trim().toLowerCase());   /* rows whose name is a hub (RR Nagar, Rohini, Madhapur) or a freelancer are not technicians */
+  const ppl=list.filter(x=>(!IMP[x.name]&&!junk(x))||x.name===PICK_TECH).map(x=>{const h=canon(x.hub);const svc=!!HC[h]||h==='RSA Team';return {name:x.name,hub:svc?h:OTHER,city:HC[h]||x.city};});
   return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=ppl.filter(x=>x.city===c);const lbl={};ps.forEach(x=>{const k=x.hub.toLowerCase();if(x.hub&&(!lbl[k]||(lbl[k]===lbl[k].toUpperCase()&&x.hub!==x.hub.toUpperCase())))lbl[k]=x.hub;});
-  const hubs=[...new Set(ps.map(x=>x.hub.toLowerCase()))].sort((a,z)=>!a?1:!z?-1:a.localeCompare(z));
+  const hubs=[...new Set(ps.map(x=>x.hub.toLowerCase()))].sort((a,z)=>a===OTHER.toLowerCase()?1:z===OTHER.toLowerCase()?-1:a.localeCompare(z));
   return hubs.map(h=>`<optgroup label="${esc(c+' · '+(lbl[h]||'—'))}">${ps.filter(x=>x.hub.toLowerCase()===h).sort((a,z)=>a.name.localeCompare(z.name)).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');}).join('');}
 let ADMIN_PEOPLE=null;let IS_ADMIN=false;let SM_CITY='Bangalore';let SM_HUB=null,SM_HUBS=null;let ZIM=null;
 let REAL=null, PICK_TECH=null, PICK_CITY=null, PICK_SM=null, PICK_SK=null;
