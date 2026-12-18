@@ -351,6 +351,8 @@ Object.assign(T.en,{tab_smcalc:'How it is calculated',
   sc_B5:'All points of your hub\'s technicians divided by all their days present. ₹500 bar = city target − 0.5; ₹1,000 bar = city target.',
   scThis:'This month',sc3:'Add the five amounts',sc3p:'The total is what you get for the month.',
   sc4:'When it is final',sc4p:'Bars are set at the start of the month from the last 4 weeks. During the month the numbers change every day. The month is final after its last week ends and the 7 days for repeat repairs have passed.'});
+Object.assign(T.en,{tab_smpay:'All payouts',spT:'All service managers · {m}',spP:'Only admins see this tab. Each hub\'s amount from its 5 measures (₹0 / ₹500 / ₹1,000 each), the same as on each service manager\'s page.',spTot:'Total',spSms:'{n} service managers',spHub:'Hub',spName:'Service manager',spLoad:'Loading every hub…',spNoName:'(no service manager)',spErr:'Could not load every hub. Try again.'});
+Object.assign(T.hi,{tab_smpay:'सभी भुगतान',spT:'सभी सर्विस मैनेजर · {m}',spP:'यह टैब सिर्फ़ एडमिन देखते हैं। हर हब की रकम उसके 5 पैमानों से (हर एक ₹0 / ₹500 / ₹1,000), वही जो हर सर्विस मैनेजर के पेज पर है।',spTot:'कुल',spSms:'{n} सर्विस मैनेजर',spHub:'हब',spName:'सर्विस मैनेजर',spLoad:'हर हब लोड हो रहा है…',spNoName:'(कोई सर्विस मैनेजर नहीं)',spErr:'सारे हब लोड नहीं हुए। फिर से कोशिश करें।'});
 Object.assign(T.hi,{tab_smcalc:'हिसाब कैसे बनता है',
   sc1:'किसे मिलता है',sc1p:'शहर के हर सर्विस मैनेजर को एक जैसी रकम मिलती है: शहर का स्कोर। गिनती: {w}। {c} में सर्विस मैनेजर: {n}।',
   sc1pHub:'हर सर्विस मैनेजर का स्कोर उसके अपने हब ({h}) से बनता है: इस हब के 5 पैमाने, {c} के बार पर। गिनती: {w}। हर हब में एक सर्विस मैनेजर, पैसा सिर्फ़ उसके अपने हब पर।',
@@ -638,13 +640,13 @@ function render(){
   else if(ROLE==='sm'){const pn=b.smPerson?b.smPerson.name:(b.sm&&b.sm.name)||'',ph=b.smPerson?b.smPerson.hub:(b.sm&&b.sm.hub)||'';   // 15 Dec: live name from the function (SQL 31)
     nm.textContent=pn||t('role_sm');sub.textContent=(pn||ph?t('role_sm')+' · '+(ph?ph+' · ':''):'')+b.sm.city+' · '+monthLbl(b.month);}
   else{nm.textContent=b.skReal?b.skPerson.name:t('role_sk');sub.textContent=(b.skReal?t('role_sk')+' · '+b.skPerson.hub:b.sk.hub)+' · '+monthLbl(b.month);}
-  const tabs=TABS_BY_ROLE[ROLE].concat(ROLE==='tech'&&(IS_ADMIN||LOCAL_PREVIEW)?[...(AN_OK||LOCAL_PREVIEW?['analytics']:[]),'zimyo']:[]);if(TAB==='analytics'&&!(AN_OK||LOCAL_PREVIEW))TAB=tabs[0];/* admin only: Analytics (27 Nov), Upload Zimyo */if(!tabs.includes(TAB))TAB=tabs[0];
+  const tabs=TABS_BY_ROLE[ROLE].concat(ROLE==='tech'&&(IS_ADMIN||LOCAL_PREVIEW)?[...(AN_OK||LOCAL_PREVIEW?['analytics']:[]),'zimyo']:[]).concat(ROLE==='sm'&&(IS_ADMIN||LOCAL_PREVIEW)?['smpay']:[]);/* 18 Dec (Shivani): All payouts, admin only */if(TAB==='analytics'&&!(AN_OK||LOCAL_PREVIEW))TAB=tabs[0];/* admin only: Analytics (27 Nov), Upload Zimyo */if(!tabs.includes(TAB))TAB=tabs[0];
   document.getElementById('tabs').innerHTML=tabs.map(x=>`<button class="${x===TAB?'on':''}" onclick="showTab('${x}')">${esc(t(ROLE==='sm'&&x==='board'?'tab_myTechs':'tab_'+x))}</button>`).join('');
   const weekTab=TAB==='home'||TAB==='calc'||TAB==='lb';/* week dates only on My week (16 Nov) */const all=[b.current,...(b.past||[])].filter(Boolean).sort((x,y)=>x.week_start<y.week_start?-1:1);/* oldest first, this week last (all modes) *//* 26 Nov: the Leaderboard lists every week from 2 Nov (not only the shown technician's weeks) */const lbWeeks=(TAB==='lb'&&b.mode==='live'&&b.current)?(()=>{const a=[];for(let x='2026-11-02';x<=b.current.week_start;x=addDays(x,7))a.push({week_start:x});return a;})():null;const weekList=lbWeeks||all;if(b.current&&(!WEEK||b.mode==='real-local'||!weekList.some(x=>x.week_start===WEEK)))WEEK=b.current.week_start;   // the picked week must exist in this data
   const wk=document.getElementById('weeks');const showWeeks=weekTab&&ROLE==='tech'&&!!b.current;wk.style.display=showWeeks?'flex':'none';
   wk.innerHTML=showWeeks?weekList.map(w=>`<button class="wk ${w.week_start===WEEK?'on':''}" onclick="pickWeek('${w.week_start}')">${w.week_start===b.current.week_start&&b.mode!=='real-local'?esc(t('thisWeek'))+' · '+esc(rangeLbl(w.week_start)):esc(rangeLbl(w.week_start))}</button>`).join(''):'';
   const w=b.current?settle(all.find(x=>x.week_start===WEEK)||b.current,b.config):null;const isCur=!!b.current&&WEEK===b.current.week_start;
-  const V={home:()=>homeHtml(b,w,isCur),calc:()=>calcHtml(b,w,isCur),top3:()=>(b.mode==='live'?top3LiveHtml(b):top3Html(b)),city:()=>cityHtml(b),smcalc:()=>smCalcHtml(b),workshop:()=>workshopHtml(ROLE==='sm'?smHubOnly(b):b),board:()=>boardHtml(ROLE==='sm'?smHubOnly(b):b),awards:()=>awardsHtml(b),lb:()=>lbHtml(b)+inactiveCard(),checklist:()=>checklistHtml(b),zimyo:()=>zimyoHtml(),analytics:()=>anHtml(b)};
+  const V={home:()=>homeHtml(b,w,isCur),calc:()=>calcHtml(b,w,isCur),top3:()=>(b.mode==='live'?top3LiveHtml(b):top3Html(b)),city:()=>cityHtml(b),smcalc:()=>smCalcHtml(b),workshop:()=>workshopHtml(ROLE==='sm'?smHubOnly(b):b),board:()=>boardHtml(ROLE==='sm'?smHubOnly(b):b),awards:()=>awardsHtml(b),lb:()=>lbHtml(b)+inactiveCard(),checklist:()=>checklistHtml(b),zimyo:()=>zimyoHtml(),analytics:()=>anHtml(b),smpay:()=>smPayAllHtml(b)};
   const stillSample=b.mode==='real-local'&&((TAB==='awards'&&!b.awardsReal)||(TAB==='checklist'&&!b.skReal)||((TAB==='city'||TAB==='smcalc')&&!b.smReal))?`<div class="sample">${esc(t('stillSample'))}</div>`:'';
   const vw=document.getElementById('view');vw.className='v-'+TAB;vw.innerHTML=stillSample+V[TAB]();
   document.getElementById('foot').textContent=t('asOf',{d:dayName(b.as_of)})+' · '+t('updated');
@@ -677,6 +679,30 @@ function cityHtml(b){const s=b.sm;const ms=s.metrics.map(m=>({...m,pay:smPay(m)}
      <div class="bars"><span class="${m.pay>=500?'hit':''}">₹500: ${esc(barTxt(m,m.s500))}</span><span class="${m.pay>=1000?'hit':''}">₹1,000: ${esc(barTxt(m,m.s1000))}${m.key==='B2'?esc(' + P98 ≤ '+num(m.p98bar)):''}</span></div>
      <div class="note" style="margin-top:4px">${esc(t('mh_'+m.key))}</div></div>`).join('')}</div>`+rosterHtml(b);}
 /* Service manager: how the city amount is worked out, step by step, with this month's numbers (17 Nov, Shivani). Same rules as smPay / 04_sm_scorecard.sql. */
+/* 18 Dec (Shivani): All payouts, admin only. Every hub's 5 measures and amount, with the service manager's name, city totals and the grand total.
+   Live: one incentive_v2_sm_bundle call per hub (the function gives sm_hubs and other hubs only to admins). Laptop: _local/real_all.json sm_hub + roster. */
+let SP_ALL=null,SP_BUSY=false;
+async function loadSpAll(){if(SP_BUSY)return;SP_BUSY=true;try{const hubs=(SM_HUBS||[]).filter(x=>x.hub&&x.hub!=='(city)');
+  const rs=await Promise.all(hubs.map(x=>sbClient.rpc('incentive_v2_sm_bundle',{p_city:x.city,p_hub:x.hub})));
+  SP_ALL=rs.map((r,i)=>{if(r.error)throw r.error;const d=r.data||{},sm=d.sm||{};return {city:hubs[i].city,hub:hubs[i].hub,name:sm.name||'',metrics:sm.metrics||[],month:d.month,final:sm.provisional===false||/^Final/.test(sm.note||'')};});}
+  catch(e){console.error(e);SP_ALL='err';}SP_BUSY=false;if(TAB==='smpay'&&ROLE==='sm')render();}
+function smPayAllHtml(b){let rows;
+  if(b.mode==='real-local'){const R=REAL||{},H=R.sm_hub||{},sms=(R.roster||[]).filter(x=>x.role==='Service manager');
+    rows=Object.values(H).map(h=>({city:h.city,hub:h.hub,name:sms.filter(x=>x.hub===h.hub&&x.city===h.city).map(x=>x.name).join(', '),metrics:h.metrics||[],month:b.month,final:h.provisional===false}));}
+  else{if(SP_ALL==='err'){SP_ALL=null;return `<div class="card"><div class="msg bad" style="margin:0">${esc(t('spErr'))}</div></div>`;}
+    if(!SP_ALL){loadSpAll();return `<div class="card"><p>${esc(t('spLoad'))}</p></div>`;}rows=SP_ALL;}
+  const KEYS=['B1','B2','B3','B4','B5'];
+  rows=rows.map(r=>{const pays=KEYS.map(k=>{const m=r.metrics.find(x=>x.key===k);return m?smPay(m):0;});return {...r,pays,tot:pays.reduce((a,v)=>a+v,0)};});
+  const grand=rows.reduce((a,r)=>a+r.tot,0),mon=(rows[0]&&rows[0].month)||b.month,allFinal=rows.length&&rows.every(r=>r.final);
+  const cell=v=>`<td style="text-align:right">${v?rupees(v):'<span style="color:#94A3B8">0</span>'}</td>`;
+  const th=`<tr><th>${esc(t('spHub'))}</th><th>${esc(t('spName'))}</th>${KEYS.map(k=>`<th style="text-align:right">${k}</th>`).join('')}<th style="text-align:right">${esc(t('spTot'))}</th></tr>`;
+  const body=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const rs=rows.filter(r=>r.city===c).sort((x,y)=>y.tot-x.tot||(x.hub<y.hub?-1:1));if(!rs.length)return '';
+    const ct=rs.reduce((a,r)=>a+r.tot,0);
+    return `<tr><td colspan="7" style="font-weight:800;padding-top:12px">${esc(c)}</td><td style="text-align:right;font-weight:800;padding-top:12px">${rupees(ct)}</td></tr>`+
+      rs.map(r=>`<tr><td>${esc(r.hub)}</td><td>${r.name?esc(r.name):`<span style="color:#94A3B8">${esc(t('spNoName'))}</span>`}</td>${r.pays.map(cell).join('')}<td style="text-align:right;font-weight:800">${rupees(r.tot)}</td></tr>`).join('');}).join('');
+  return `<div class="card hero"><h3>${esc(t('spT',{m:monthLbl(mon)}))} ${allFinal?`<span class="tag final">${esc(t('final'))}</span>`:`<span class="tag prov">${esc(t('monthToDate'))}</span>`}</h3>
+    <div style="font-size:1.8rem;font-weight:800;margin:6px 0">${rupees(grand)}</div><p style="margin:0">${esc(t('spSms',{n:rows.filter(r=>r.name).length}))}</p><p style="margin:6px 0 0;color:#64748B;font-size:.82rem">${esc(t('spP'))}</p></div>
+    <div class="card"><div class="lbwrap"><table class="lbt"><thead>${th}</thead><tbody>${body}</tbody></table></div></div>`;}
 function smCalcHtml(b){const s=b.sm;const ms=(s.metrics||[]).map(m=>({...m,pay:smPay(m)}));const per=ms.reduce((a,m)=>a+m.pay,0);
   const fmt=(m,v)=>v==null?'—':m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
   const bar=(m,v)=>(m.dir==='low'?'≤ ':'≥ ')+fmt(m,v);
