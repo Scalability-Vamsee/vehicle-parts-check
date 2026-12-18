@@ -220,7 +220,7 @@ const LOCAL_PREVIEW=['localhost','127.0.0.1'].includes(location.hostname)&&new U
 const REAL_LOCAL=LOCAL_PREVIEW&&['1','all','oct','nov'].includes(new URLSearchParams(location.search).get('real'));
 // 18 Dec (Shivani): technician picker grouped city -> hub -> names A-Z, not one mixed list per city
 function techOptsByHub(list,IMP){const hk=x=>String(x.hub||'').trim().toLowerCase();   // 18 Dec: 'Bellandur' and 'BELLANDUR' are one hub
-  return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=list.filter(x=>x.city===c);
+  return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=list.filter(x=>x.city===c&&(!IMP[x.name]||x.name===PICK_TECH));   // 18 Dec (Shivani): inactive people hidden
   const lbl={};ps.forEach(x=>{const k=hk(x),h=String(x.hub||'').trim();if(h&&(!lbl[k]||(lbl[k]===lbl[k].toUpperCase()&&h!==h.toUpperCase())))lbl[k]=h;});
   const hubs=[...new Set(ps.map(hk))].sort((a,z)=>!a?1:!z?-1:a.localeCompare(z));
   return hubs.map(h=>`<optgroup label="${esc(c+' · '+(lbl[h]||'—'))}">${ps.filter(x=>hk(x)===h).sort((a,z)=>a.name.localeCompare(z.name)).map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_TECH?'selected':''}>${esc(x.name)}${IMP[x.name]?' · '+esc(t('inactiveTag')):''}</option>`).join('')}</optgroup>`).join('');}).join('');}
