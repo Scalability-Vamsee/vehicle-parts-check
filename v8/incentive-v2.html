@@ -630,7 +630,7 @@ function render(){
         :`<option value="${esc(c)}" ${c===SM_CITY&&!SM_HUB?'selected':''}>${esc(c)}</option>`;}).join('');
   }else if(b.mode==='live'&&ADMIN_PEOPLE&&ADMIN_PEOPLE.length){ps.style.display='block';
     ps.onchange=async e=>{PICK_TECH=e.target.value;BUNDLE=await loadWeekBundle();WEEK=null;render();if(BUNDLE&&BUNDLE.current)loadWeekAndPrev(BUNDLE.current.week_start);};
-    const IMP=inactiveMap()||{};ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,IMP);
+    const IMP0=inactiveMap(),IMP=IMP0||{};ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,IMP);if(!IMP0)pickInactiveWait();
   }else if(b.mode==='real-local'&&ROLE==='sk'&&b.skReal){ps.style.display='block';ps.onchange=e=>pickSk(e.target.value);
     ps.innerHTML=REAL.roster.filter(x=>x.role==='Store keeper').map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SK?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('');
   }else ps.style.display='none';
@@ -771,6 +771,11 @@ function awardsTechSampleHtml(b){const tm=b.awards.totm;const el=tm.rows.filter(
 /* 20 Nov (Shivani): INACTIVE = had job cards earlier in November, but no job card and no present day in the last full week (Mon-Sun) and none this week yet.
    Laptop: from the full data. Live: from the leaderboard rows (technicians with job cards in a week); a Zimyo-present week without job cards is not visible there. */
 function weekMonday(d){const x=new Date(d+'T00:00:00Z');return addDays(d,-((x.getUTCDay()+6)%7));}
+/* 18 Dec (Shivani): on 'My week' the inactive check (weekly rows + Zimyo) finishes later; redo the admin list once it is known, so inactive people are hidden there too */
+let PICK_IN_WAIT=false;function pickInactiveWait(){if(PICK_IN_WAIT)return;PICK_IN_WAIT=true;let n=0;
+  const tick=()=>{const m=inactiveMap(),ps=document.getElementById('pick-sel');
+    if(m){PICK_IN_WAIT=false;if(ps&&ADMIN_PEOPLE&&DATA_MODE==='live')ps.innerHTML=techOptsByHub(ADMIN_PEOPLE,m);return;}
+    if(++n<60)setTimeout(tick,2000);else PICK_IN_WAIT=false;};setTimeout(tick,1500);}
 function inactiveMap(){const m={};
   if(REAL_LOCAL&&REAL){const lastMon=addDays(REAL.as_of,-INACT_DAYS);   /* 14 Dec: last 15 days, job cards or Zimyo */
     REAL.techs.forEach(x=>{const before=x.jcs.map(j=>j.billed_date).filter(d=>d<lastMon).sort();
