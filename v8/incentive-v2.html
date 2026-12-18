@@ -225,7 +225,7 @@ function techOptsByHub(list,IMP){   // 18 Dec (Shivani): one group per hub whate
   const AL={bilekhalli:'Bilekahalli',hsr:'HSR Layout',yeshwantpur:'Yeshwanthpur',fatehnagar:'Fathe nagar','fateh nagar':'Fathe nagar',ecity:'Electronic City','e city':'Electronic City'};
   const canon=h=>{const t=String(h||'').trim(),k=t.toLowerCase();if(!t)return '';if(AL[k])return AL[k];const f=Object.keys(HC).find(x=>x.toLowerCase()===k);return f||t;};
   const OTHER='Other (no service hub)';   /* 18 Dec (Shivani): R&D, HO and an empty hub are not service hubs: one group at the end of the city */
-  const junk=x=>/^freelancer/i.test(x.name)||!!Object.keys(HC).find(h=>h.toLowerCase()===String(x.name).trim().toLowerCase());   /* rows whose name is a hub (RR Nagar, Rohini, Madhapur) or a freelancer are not technicians */
+  const junk=x=>/^freelancer/i.test(x.name)||/^rsa team$/i.test(String(x.hub||'').trim())||!!Object.keys(HC).find(h=>h.toLowerCase()===String(x.name).trim().toLowerCase());   /* rows whose name is a hub (RR Nagar, Rohini, Madhapur), freelancers and the RSA team (no incentive, rule R4; Shivani 18 Dec) are not shown */
   const ppl=list.filter(x=>(!IMP[x.name]&&!junk(x))||x.name===PICK_TECH).map(x=>{const h=canon(x.hub);const svc=!!HC[h]||h==='RSA Team';return {name:x.name,hub:svc?h:OTHER,city:HC[h]||x.city};});
   return ['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const ps=ppl.filter(x=>x.city===c);const lbl={};ps.forEach(x=>{const k=x.hub.toLowerCase();if(x.hub&&(!lbl[k]||(lbl[k]===lbl[k].toUpperCase()&&x.hub!==x.hub.toUpperCase())))lbl[k]=x.hub;});
   const hubs=[...new Set(ps.map(x=>x.hub.toLowerCase()))].sort((a,z)=>a===OTHER.toLowerCase()?1:z===OTHER.toLowerCase()?-1:a.localeCompare(z));
