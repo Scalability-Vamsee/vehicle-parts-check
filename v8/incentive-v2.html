@@ -693,7 +693,7 @@ function smPayAllHtml(b){let rows;
     if(!SP_ALL){loadSpAll();return `<div class="card"><p>${esc(t('spLoad'))}</p></div>`;}rows=SP_ALL;}
   const KEYS=['B1','B2','B3','B4','B5'];
   rows=rows.map(r=>{const pays=KEYS.map(k=>{const m=r.metrics.find(x=>x.key===k);return m?smPay(m):0;});return {...r,pays,tot:pays.reduce((a,v)=>a+v,0)};});
-  const grand=rows.reduce((a,r)=>a+r.tot,0),mon=(rows[0]&&rows[0].month)||b.month,allFinal=rows.length&&rows.every(r=>r.final);
+  const grand=rows.reduce((a,r)=>a+r.tot,0),mon=(rows[0]&&rows[0].month)||b.month,allFinal=rows.length&&rows.filter(r=>r.metrics.some(m=>m.value!=null)).every(r=>r.final);   /* hubs with no data (no note) don't stop the Final tag */
   const cell=v=>`<td style="text-align:right">${v?rupees(v):'<span style="color:#94A3B8">0</span>'}</td>`;
   const th=`<tr><th>${esc(t('spHub'))}</th><th>${esc(t('spName'))}</th>${KEYS.map(k=>`<th style="text-align:right">${k}</th>`).join('')}<th style="text-align:right">${esc(t('spTot'))}</th></tr>`;
   const body=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const rs=rows.filter(r=>r.city===c).sort((x,y)=>y.tot-x.tot||(x.hub<y.hub?-1:1));if(!rs.length)return '';
