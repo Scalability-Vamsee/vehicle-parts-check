@@ -131,6 +131,9 @@ table.sl td:last-child{text-align:right}
 .note{font-size:.75rem;color:var(--muted);margin-top:8px}
 .foot{font-size:.72rem;color:var(--muted);text-align:center;margin-top:18px}
 /* role switch (sample mode / admin), multi-tab bar */
+.secs{display:flex;gap:10px;margin-top:12px}
+.secs button{flex:1;min-width:0;min-height:52px;padding:10px 12px;border:1.5px solid var(--border);border-radius:14px;background:#fff;color:var(--text);font-family:inherit;font-weight:800;font-size:.95rem;cursor:pointer}
+.secs button.on{background:#1A1A2E;border-color:#1A1A2E;color:#fff}
 .viewas{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.8rem;font-weight:700;color:var(--muted);flex-wrap:wrap}
 .viewas select{flex:1 1 140px;min-width:0;padding:9px 10px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:.85rem;background:#fff;min-height:40px}
 .tabs{overflow-x:auto;scrollbar-width:none}
@@ -189,14 +192,15 @@ table.sl td:last-child{text-align:right}
 <!-- 16 Nov (Shivani): no own sign-in. The page is a FleetPro page (tile on the FleetPro home) and uses the FleetPro login; not signed in = sent to the FleetPro home. -->
 <div class="top">
   <a href="./index.html" title="FleetPro home" style="display:flex"><img src="/v8/logo.jpg" alt=""/></a>
-  <div class="ttl" data-i="title">My Incentive</div>
+  <div class="ttl" id="page-ttl" data-i="title">My Incentive</div>
   <div class="lang"><button id="l-en" onclick="setLang('en')">EN</button><button id="l-hi" onclick="setLang('hi')">हिं</button><button id="l-te" onclick="setLang('te')">తె</button><button id="l-ta" onclick="setLang('ta')">த</button><button id="l-kn" onclick="setLang('kn')">ಕ</button></div>
   <a class="out" id="logout-btn" href="./index.html" style="display:none;text-decoration:none" data-i="home">← FleetPro</a>
 </div>
 
 <div class="wrap">
   <div class="sample" id="sample-banner" style="display:none" data-i="sample">Sample data — not real. The incentive tables are not live yet.</div>
-  <div class="viewas" id="viewas" style="display:none"><span data-i="viewAs">View as</span><select id="role-sel" onchange="setRole(this.value)"></select><select id="hub-sel" aria-label="Hub" style="display:none"></select><select id="pick-sel" style="display:none"></select></div>
+  <div class="secs" id="secs" style="display:none"></div>
+  <div class="viewas" id="viewas" style="display:none"><select id="hub-sel" aria-label="Hub" style="display:none"></select><select id="pick-sel" style="display:none"></select></div>
   <div class="who"><div class="nm" id="who-name">—</div><div class="sub" id="who-sub"></div><div id="data-upto" style="font-size:.8rem;color:#6B7280;font-weight:500;margin-top:6px"></div></div>
   <div class="tabs" id="tabs"></div>
   <div class="weeks" id="weeks"></div>
@@ -617,18 +621,26 @@ function skCycle(c,asOf){const met=!!c.no_parts||(!!c.note&&!!c.date&&c.date<=c.
 /* Tabs per role. Who is which role comes from FleetPro permissions: incentive-tech (exists), incentive-admin (exists, can switch role),
    incentive-sm and incentive-sk (NEW keys, need Vamsee's approval). A technician never gets the city or other technicians' detail. */
 const TABS_BY_ROLE={tech:['home','calc','lb','awards'],   /* 20 Nov (Shivani): no Top 3 tab for technicians, it is not in the 5 Nov mail */   // 16 Nov evening (Shivani): Leaderboard like the old FleetPro (live needs 17_leaderboard.sql + Vamsee's yes)
-  sm:['city','smcalc','workshop','board'],sk:['checklist','awards']};   // 7 Dec (Shivani): service managers keep only what they need: scorecard, how calculated, workshop and technicians of their hub
+  sm:['city','smcalc','workshop'],/* 28 Dec (Shivani): 'board' (technician points) taken off the service manager page */sk:['checklist','awards']};   // 7 Dec (Shivani): service managers keep only what they need: scorecard, how calculated, workshop and technicians of their hub
 /* 7 Dec: a service manager scored on a hub sees only that hub in Workshop and My technicians. */
 function smHubOnly(b){const h=b.sm&&b.sm.hub;if(!h)return b;const ws=b.workshop||{hubs:[],bikes:[]},bd=b.board||{hubs:[],techs:[]};
   return {...b,workshop:{...ws,hubs:(ws.hubs||[]).filter(x=>x.hub===h),bikes:(ws.bikes||[]).filter(x=>x.hub===h)},board:{...bd,hubs:(bd.hubs||[]).filter(x=>x.hub===h),techs:(bd.techs||[]).filter(x=>x.hub===h)}};}
-let ROLE='tech', CAN_SWITCH=false;
-async function setRole(r){ROLE=r;TAB=TABS_BY_ROLE[r][0];if(!LOCAL_PREVIEW&&DATA_MODE==='live'){try{BUNDLE=await loadWeekBundle();}catch(e){console.error(e);BUNDLE=null;renderNoData(r==='sm'?'smSoon':'liveSoon');return;}}render();window.scrollTo({top:0});}
+/* 28 Dec (Shivani): the service manager dashboard is its own page (own FleetPro tile, title and tabs), opened with ?view=sm; nothing of the technician incentive on it, and no switch between the two. The section buttons are for the laptop preview only. */
+Object.assign(T.en,{sec_tech:'Technicians',sec_sm:'Service managers',sec_sk:'Store keepers',smTitle:'Service Manager Incentive'});if(T.hi)Object.assign(T.hi,{sec_tech:'टेक्नीशियन',sec_sm:'सर्विस मैनेजर',sec_sk:'स्टोर कीपर',smTitle:'सर्विस मैनेजर इंसेंटिव'});
+const VIEW_SM=new URLSearchParams(location.search).get('view')==='sm';
+let ROLE=LOCAL_PREVIEW&&VIEW_SM?'sm':'tech', CAN_SWITCH=false, ROLE_SEQ=0;
+function drawSecs(){const el=document.getElementById('secs'),on=CAN_SWITCH;el.style.display=on?'flex':'none';
+  el.innerHTML=on?['tech','sm','sk'].map(r=>`<button type="button" class="${r===ROLE?'on':''}" aria-pressed="${r===ROLE}" onclick="setRole('${r}')">${esc(t('sec_'+r))}</button>`).join(''):'';
+  const ti=t(ROLE==='sm'?'smTitle':'title');document.getElementById('page-ttl').textContent=ti;document.title=ti+' · FleetPro';}
+async function setRole(r){if(r===ROLE&&BUNDLE)return;const seq=++ROLE_SEQ;ROLE=r;TAB=TABS_BY_ROLE[r][0];drawSecs();
+  {const u=new URL(location.href);if(r==='sm')u.searchParams.set('view','sm');else u.searchParams.delete('view');history.replaceState(null,'',u);}
+  if(!LOCAL_PREVIEW&&DATA_MODE==='live'){try{const nb=await loadWeekBundle();if(seq!==ROLE_SEQ)return;BUNDLE=nb;}catch(e){if(seq!==ROLE_SEQ)return;console.error(e);BUNDLE=null;renderNoData(r==='sm'?'smSoon':'liveSoon');return;}}render();window.scrollTo({top:0});}
 const monthLbl=s=>D(s).toLocaleDateString(LOCALE[LANG]||'en-IN',{month:'long',year:'numeric'});
 function render(){
   const b=BUNDLE;const sb=document.getElementById('sample-banner');sb.style.display=b.mode==='sample'||b.mode==='real-local'?'block':'none';
   sb.textContent=(window.NO_ROLE&&b.mode==='sample'?t('noRoleSample')+' ':'')+(b.mode==='real-local'?(REAL&&REAL.label==='October test'?t('realBannerOct'):REAL&&REAL.label==='November'?t('realBannerNov'):t('realBanner',{d:REAL&&REAL.as_of?dayName(REAL.as_of):''})):t('sample'));
   const liveAdmin=b.mode==='live'&&IS_ADMIN;const va=document.getElementById('viewas');va.style.display=(CAN_SWITCH||liveAdmin||(b.mode==='live'&&ADMIN_PEOPLE&&ADMIN_PEOPLE.length))?'flex':'none';
-  document.getElementById('role-sel').style.display=CAN_SWITCH||liveAdmin?'block':'none';
+  drawSecs();
   const ps=document.getElementById('pick-sel');document.getElementById('hub-sel').style.display='none';
   if(b.mode==='real-local'&&(ROLE==='tech'||ROLE==='sm')){ps.style.display='block';
     if(ROLE==='tech'){ps.onchange=e=>pickTech(e.target.value);
@@ -648,7 +660,6 @@ function render(){
   }else if(b.mode==='real-local'&&ROLE==='sk'&&b.skReal){ps.style.display='block';ps.onchange=e=>pickSk(e.target.value);
     ps.innerHTML=REAL.roster.filter(x=>x.role==='Store keeper').map(x=>`<option value="${esc(x.name)}" ${x.name===PICK_SK?'selected':''}>${esc(x.name)} · ${esc(x.hub)}</option>`).join('');
   }else ps.style.display='none';
-  if(CAN_SWITCH||liveAdmin)document.getElementById('role-sel').innerHTML=(liveAdmin?['tech','sm']:['tech','sm','sk']).map(r=>`<option value="${r}" ${r===ROLE?'selected':''}>${esc(t('role_'+r))}</option>`).join('');
   const nm=document.getElementById('who-name'),sub=document.getElementById('who-sub');
   {/* 14 Dec (Shivani): visible 'data updated up to' line for everyone: the latest day in the data shown (job cards billed and Zimyo days) */
    const du=document.getElementById('data-upto');const pre=((b.tech&&b.tech.display_name)||'')+'|';   /* 14 Dec: also the loaded past weeks, so a Monday with an empty week still shows the date */
@@ -1096,7 +1107,7 @@ async function activateSession(session){
   if(noRole){_booted=true;document.getElementById('logout-btn').style.display='block';
     document.getElementById('view').innerHTML=`<div class="card"><div class="msg bad" style="margin:0" data-mk="${inactiveLogin?'inactiveLogin':closedYet?'liveSoon':refused?'notRecord':'noRole'}">${esc(inactiveLogin?t('inactiveLogin',{d:inactiveLogin}):t(closedYet?'liveSoon':refused?'notRecord':'noRole'))}</div><p class="note"><a href="./index.html">← FleetPro</a></p></div>`;return;}
   window.NO_ROLE=noRole;
-  IS_ADMIN=!!f['incentive-admin'];AN_OK=IS_ADMIN&&await anAllowed(session&&session.user&&session.user.email);ROLE=f['incentive-sm']?'sm':f['incentive-sk']?'sk':'tech';CAN_SWITCH=DATA_MODE==='sample';   // live: technician view only for now (SM / store keeper paused); admins get the technician picker
+  IS_ADMIN=!!f['incentive-admin'];AN_OK=IS_ADMIN&&await anAllowed(session&&session.user&&session.user.email);ROLE=f['incentive-sm']||(IS_ADMIN&&VIEW_SM)?'sm':f['incentive-sk']?'sk':'tech';CAN_SWITCH=DATA_MODE==='sample';   // live: technician view only for now (SM / store keeper paused); admins get the technician picker
   _booted=true;document.getElementById('logout-btn').style.display='block';await start();
 }
 /* 9 Dec (Shivani): people left out of the November payout (inactive / left, no Employee ID) do not get My Incentive. 18 Dec (Shivani): the 4 SMPL payroll people are paid and unblocked.
@@ -1107,7 +1118,7 @@ let LAST_UPD=null;async function loadLastUpd(){if(LOCAL_PREVIEW)return;try{const
 async function start(){try{await loadLastUpd();BUNDLE=await loadWeekBundle();if(!BUNDLE||(ROLE==='tech'&&!BUNDLE.current))throw new Error('no data yet');if(ROLE==='tech'&&!IS_ADMIN&&!LOCAL_PREVIEW&&await techBlocked(BUNDLE.tech)){document.getElementById('tabs').innerHTML='';document.getElementById('weeks').style.display='none';document.getElementById('view').innerHTML=`<div class="card"><div class="msg bad" style="margin:0" data-mk="notEligible">${esc(t('notEligible'))}</div></div>`;return;}if(LOCAL_PREVIEW)CAN_SWITCH=true;TAB=TABS_BY_ROLE[ROLE][0];render();if(BUNDLE&&BUNDLE.current)loadWeekAndPrev(WEEK||BUNDLE.current.week_start);}
   catch(e){console.error(e);BUNDLE=null;renderNoData(ROLE==='sm'?'smSoon':'liveSoon');}}
 /* No rows yet (tables being filled) or no row for this login: a message; an admin still gets Upload Zimyo, since the upload is what fills attendance. */
-function renderNoData(k){k=k||'liveSoon';document.getElementById('view').innerHTML=`<div class="card"><div class="msg go" style="margin:0" data-mk="${k}">${esc(t(k))}</div></div>`+(IS_ADMIN&&k!=='smSoon'?zimyoHtml():'');}   // tables not filled yet / no row for this technician
+function renderNoData(k){k=k||'liveSoon';drawSecs();if(ROLE==='sm'){document.getElementById('viewas').style.display='none';document.getElementById('who-name').textContent=t('role_sm');document.getElementById('who-sub').textContent='';document.getElementById('tabs').innerHTML='';document.getElementById('weeks').style.display='none';}document.getElementById('view').innerHTML=`<div class="card"><div class="msg go" style="margin:0" data-mk="${k}">${esc(t(k))}</div></div>`+(IS_ADMIN&&k!=='smSoon'?zimyoHtml():'');}   // tables not filled yet / no row for this technician
 
 (async function boot(){
   let saved='en';try{saved=localStorage.getItem('fp_lang')||'en';}catch(e){}setLang(LANGS.includes(saved)?saved:'en');
