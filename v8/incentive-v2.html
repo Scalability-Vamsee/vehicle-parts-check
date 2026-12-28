@@ -150,6 +150,12 @@ table.sl td:last-child{text-align:right}
 .bars span.hit{background:var(--good-bg);color:var(--good)}
 .earn{font-weight:800;white-space:nowrap}
 .earn.z{color:var(--muted)} .earn.p{color:var(--good)}
+.smq{border-left:5px solid #CBD5E1}.smq.half{border-left-color:#F59E0B}.smq.full{border-left-color:#16A34A}
+.smq .top2{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.smq .top2 b{font-size:1rem}.smq .amt{font-size:1.25rem;font-weight:800;white-space:nowrap;color:var(--muted)}.smq.half .amt{color:var(--warn)}.smq.full .amt{color:var(--good)}
+.smq .res{font-size:1rem;margin-top:6px;line-height:1.45}.smq .res b{font-size:1.3rem}
+.smq .lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}.smq .lv div{border:1px solid var(--border);border-radius:10px;padding:7px 8px;font-size:.78rem;color:var(--muted);line-height:1.35}.smq .lv div b{display:block;font-size:.85rem;color:var(--text)}
+.smq .lv div.on{border:2px solid #1A1A2E;color:var(--text);background:#F8FAFC}
+.smq .nx{margin-top:10px;font-size:.88rem;font-weight:600}.smq details,.hero details{margin-top:10px;font-size:.82rem;color:var(--muted);line-height:1.5}.smq summary,.hero summary{cursor:pointer;font-weight:700;color:#0F172A}
 .big2{font-size:2rem;font-weight:800;line-height:1.1}
 .wkrow{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:6px;align-items:center;padding:9px 0;border-top:1px solid var(--border);font-size:.82rem}
 .wkrow.h{border-top:none;font-size:.7rem;color:var(--muted);font-weight:700;text-transform:uppercase;padding-top:0}
@@ -319,7 +325,7 @@ Object.assign(T.en,{viewAs:'View as',role_tech:'Technician',role_sm:'Service man
   skRealP:'Real store keeper and hub from Zimyo. Warranty from the warranty tracker; MSL and scrap are not loaded yet.',waitApi:'Waiting for data: MSL and scrap come from the Service Info API (Nithish).',
   sent:'sent',notSent:'not sent',noRow:'not in tracker',docket:'docket',hubUnknown:'Zimyo lists this store keeper at Head Office: hub not known yet.',noDate:'Sent = docket number or Porter note in the warranty tracker. The tracker keeps no dispatch date, so on-time is not checked.',
   totmNeed:'A hub needs {n} eligible technicians for its own winner; otherwise they compete in the city pool.',eligibleN:'{e} of {n} technicians above target',ownWinner:'This hub has its own winner.',toPool:'Fewer than 4 eligible: the award goes to the city pool.',leaderAnon:'Current leader of your hub',youEligible:'You are eligible: #{r} in your hub (lowest defect rate first)',youNot:'You are not above target this month yet.',leader:'Leader',ownWinnerShort:'own winner',poolShort:'city pool',cityPool:'City pool',poolNote:'Eligible technicians of hubs with fewer than 4 eligible. One pool winner is assumed (rule not decided). No job card minimum: watch small counts.',notYet:'Not calculated yet: needs scores per hub (after the tables are created).',noHubData:'No award data for this hub.',
-  rosterT:'People in this city',rosterP:'{n} service managers, one per hub (HR master list); each is paid on their own hub. Store keepers are scored on their hub checklist. Days present are from Zimyo, for information only.'});
+  });
 T.en.why.nozimyo='No Zimyo file yet: counted because job cards were billed this day';
 Object.assign(T.hi,{viewAs:'इस रूप में देखें',role_tech:'टेक्नीशियन',role_sm:'सर्विस मैनेजर',role_sk:'स्टोर कीपर',
   tab_home:'मेरा हफ़्ता',tab_calc:'हिसाब कैसे बनता है',tab_top3:'टॉप 3',tab_city:'सिटी स्कोरकार्ड',tab_workshop:'वर्कशॉप',tab_board:'लीडरबोर्ड',tab_awards:'अवॉर्ड',tab_checklist:'चेकलिस्ट',
@@ -343,7 +349,7 @@ Object.assign(T.hi,{viewAs:'इस रूप में देखें',role_tec
   skRealP:'असली स्टोर कीपर और हब Zimyo से। वारंटी, वारंटी ट्रैकर से; MSL और स्क्रैप अभी लोड नहीं हुए।',waitApi:'डेटा का इंतज़ार: MSL और स्क्रैप Service Info API (नितीश) से आएँगे।',
   sent:'भेजा',notSent:'नहीं भेजा',noRow:'ट्रैकर में नहीं',docket:'डॉकेट',hubUnknown:'Zimyo में यह स्टोर कीपर हेड ऑफ़िस में है: हब अभी पता नहीं।',noDate:'भेजा = वारंटी ट्रैकर में डॉकेट नंबर या पोर्टर नोट। ट्रैकर में भेजने की तारीख नहीं होती, इसलिए समय पर है या नहीं, यह नहीं जाँचा जाता।',
   totmNeed:'हब में अपने विजेता के लिए {n} योग्य टेक्नीशियन चाहिए; नहीं तो वे सिटी पूल में आते हैं।',eligibleN:'{n} में से {e} टेक्नीशियन टारगेट से ऊपर',ownWinner:'इस हब का अपना विजेता होगा।',toPool:'4 से कम योग्य: अवॉर्ड सिटी पूल में जाएगा।',leaderAnon:'आपके हब में अभी सबसे आगे',youEligible:'आप योग्य हैं: अपने हब में #{r} (सबसे कम डिफ़ेक्ट पहले)',youNot:'इस महीने आप अभी टारगेट से ऊपर नहीं हैं।',leader:'आगे',ownWinnerShort:'अपना विजेता',poolShort:'सिटी पूल',cityPool:'सिटी पूल',poolNote:'जिन हब में 4 से कम योग्य हैं, उनके योग्य टेक्नीशियन। एक पूल विजेता माना गया (नियम तय नहीं)। जॉब कार्ड की कोई न्यूनतम सीमा नहीं: कम संख्या पर ध्यान दें।',notYet:'अभी हिसाब नहीं हुआ: हब के स्कोर चाहिए (टेबल बनने के बाद)।',noHubData:'इस हब का अवॉर्ड डेटा नहीं।',
-  rosterT:'इस शहर के लोग',rosterP:'{n} सर्विस मैनेजर, हर हब में एक (HR मास्टर लिस्ट); हर एक को उसके अपने हब पर पैसा। स्टोर कीपर का स्कोर हब चेकलिस्ट से। हाज़िर दिन Zimyo से, सिर्फ़ जानकारी के लिए।'});
+  });
 T.hi.why.nozimyo='Zimyo फ़ाइल अभी नहीं: इस दिन जॉब कार्ड बिल हुए, इसलिए गिना गया';
 /* Telugu, Tamil, Kannada (16 Nov, Shivani): technician screens. Machine-drafted; to be checked by a native speaker before launch.
    Keys not listed here (service manager / store keeper screens, laptop banners) fall back to English through t(). */
@@ -628,6 +634,33 @@ function smHubOnly(b){const h=b.sm&&b.sm.hub;if(!h)return b;const ws=b.workshop|
 /* 28 Dec (Shivani): the service manager dashboard is its own page (own FleetPro tile, title and tabs), opened with ?view=sm; nothing of the technician incentive on it, and no switch between the two. The section buttons are for the laptop preview only. */
 Object.assign(T.en,{sec_tech:'Technicians',sec_sm:'Service managers',sec_sk:'Store keepers',smTitle:'Service Manager Incentive'});if(T.hi)Object.assign(T.hi,{sec_tech:'टेक्नीशियन',sec_sm:'सर्विस मैनेजर',sec_sk:'स्टोर कीपर',smTitle:'सर्विस मैनेजर इंसेंटिव'});
 const VIEW_SM=new URLSearchParams(location.search).get('view')==='sm';
+/* 28 Dec (Shivani): the service manager page in simple words: one card per measure (result, the three pay levels, what to do next, how it is counted) */
+Object.assign(T.en,{tab_city:'My scorecard',tab_smcalc:'How it works',tab_workshop:'Bikes in workshop',wsHub:'{b} bikes in the workshop · 9 out of 10 are under {p} days',
+  m_B1:'Bikes that came back',m_B2:'Days in workshop',m_B3:'Customer ratings',m_B4:'Refurbished parts used',m_B5:'Technician work per day',
+  r_B1:'{v} of job cards came back within 7 days.',r_B2:'{v}. On a normal night, 9 out of 10 bikes in the workshop had waited less than this.',r_B3:'{v} of customers gave 4 or 5 stars.',r_B4:'{v} of the parts fitted were refurbished.',r_B5:'{v} points for each day a technician was present.',
+  sc_B1:'We take every job card finished in your hub. If the same bike comes back within 7 days with a service problem, it counts as came back. Product faults and rider damage are not counted. Fewer is better.',
+  sc_B2:'Every night at 23:59 we count the bikes still in your workshop and how many days each has been there. We take the number of days that 9 out of 10 bikes are under. The month is the average of all nights. Fewer days is better. Finish the oldest bikes first.',
+  sc_B3:'Ratings with 4 or 5 stars, divided by all ratings for your hub. Higher is better.',
+  sc_B4:'Refurbished parts fitted, divided by all parts fitted (new and refurbished). Only 7 parts count: front cover, rear side covers, front inner panel, handle lock, rear rim with motor, front fork and seat. Higher is better.',
+  sc_B5:'All points of your hub\'s technicians, divided by the days they were present. Points come from job cards, days present come from Zimyo. Higher is better.',
+  smEarn:'You earned {a} out of ₹5,000',smReach:'{n} of 5 measures earned money',smWhen:'{h} · {w}',smLow:'{v} or less',smHigh:'{v} or more',smElse:'Anything else',smNo:'No data this month, so ₹0.',
+  smOld:'and 98 out of 100 bikes at {v} or less',smNx:'To get {r}: go from {n} to {g}.',smNxOld:'To get ₹1,000: finish the oldest bikes. 98 out of 100 bikes must be at {v} or less (now {n}).',smTop:'Full amount reached. Keep it here.',
+  smHow:'How is this counted?',wsNone:'No bike count is saved for this hub on the last night.',wsNoOld:'No bikes over 5 days in the list.',smAbout:'About these numbers',smPts:'{v} points',
+  sc1:'We look at your hub only',sc1pHub:'Your hub is {h}. The dates counted are {w}. Targets are the ones for {c}.',sc2:'We check 5 things',sc2p:'Each one gives ₹0, ₹500 or ₹1,000.',sc4:'When is it final?',sc4p:'A few days after the month ends, because a bike can still come back within 7 days.',
+  spP:'Only admins see this tab. Each measure gives ₹0, ₹500 or ₹1,000.'});
+if(T.hi)Object.assign(T.hi,{tab_city:'मेरा स्कोरकार्ड',tab_smcalc:'यह कैसे काम करता है',tab_workshop:'वर्कशॉप में बाइक',wsHub:'वर्कशॉप में {b} बाइक · 10 में से 9 बाइक {p} दिन से कम',
+  m_B1:'वापस आई बाइक',m_B2:'वर्कशॉप में दिन',m_B3:'कस्टमर रेटिंग',m_B4:'रिफ़र्बिश्ड पार्ट का इस्तेमाल',m_B5:'टेक्नीशियन का रोज़ का काम',
+  r_B1:'{v} जॉब कार्ड 7 दिन के अंदर वापस आए।',r_B2:'{v}। आम रात में वर्कशॉप की 10 में से 9 बाइक इससे कम दिन से थीं।',r_B3:'{v} कस्टमर ने 4 या 5 स्टार दिए।',r_B4:'लगे हुए पार्ट में से {v} रिफ़र्बिश्ड थे।',r_B5:'टेक्नीशियन के हर हाज़िर दिन पर {v}।',
+  sc_B1:'आपके हब में पूरे हुए सभी जॉब कार्ड गिने जाते हैं। वही बाइक 7 दिन के अंदर सर्विस की दिक्कत से वापस आए, तो उसे गिना जाता है। प्रोडक्ट की खराबी और राइडर का नुकसान नहीं गिना जाता। कम बेहतर है।',
+  sc_B2:'हर रात 23:59 पर वर्कशॉप की बाइक और उनके दिन गिने जाते हैं। 10 में से 9 बाइक जितने दिन से कम की हैं, वह संख्या ली जाती है। महीना = सभी रातों का औसत। कम दिन बेहतर है। सबसे पुरानी बाइक पहले पूरी करें।',
+  sc_B3:'4 या 5 स्टार वाली रेटिंग ÷ आपके हब की सभी रेटिंग। ज़्यादा बेहतर है।',
+  sc_B4:'रिफ़र्बिश्ड पार्ट ÷ सभी लगे पार्ट (नए और रिफ़र्बिश्ड)। सिर्फ़ 7 पार्ट गिने जाते हैं: फ्रंट कवर, रियर साइड कवर, फ्रंट इनर पैनल, हैंडल लॉक, मोटर वाला रियर रिम, फ्रंट फोर्क और सीट। ज़्यादा बेहतर है।',
+  sc_B5:'आपके हब के टेक्नीशियन के सभी पॉइंट ÷ उनके हाज़िर दिन। पॉइंट जॉब कार्ड से, हाज़िरी Zimyo से। ज़्यादा बेहतर है।',
+  smEarn:'आपने ₹5,000 में से {a} कमाए',smReach:'5 में से {n} पैमानों पर पैसे मिले',smWhen:'{h} · {w}',smLow:'{v} या कम',smHigh:'{v} या ज़्यादा',smElse:'बाकी सब',smNo:'इस महीने डेटा नहीं है, इसलिए ₹0।',
+  smOld:'और 100 में से 98 बाइक {v} या कम',smNx:'{r} के लिए: {n} से {g} तक लाएँ।',smNxOld:'₹1,000 के लिए: सबसे पुरानी बाइक पूरी करें। 100 में से 98 बाइक {v} या कम होनी चाहिए (अभी {n})।',smTop:'पूरी रकम मिल गई। इसे बनाए रखें।',
+  smHow:'यह कैसे गिना जाता है?',wsNone:'पिछली रात की इस हब की बाइक गिनती सेव नहीं है।',wsNoOld:'लिस्ट में 5 दिन से ज़्यादा वाली कोई बाइक नहीं है।',smAbout:'इन नंबरों के बारे में',smPts:'{v} पॉइंट',
+  sc1:'सिर्फ़ आपका हब देखा जाता है',sc1pHub:'आपका हब {h} है। गिनी गई तारीखें: {w}। टारगेट {c} के हैं।',sc2:'5 चीज़ें देखी जाती हैं',sc2p:'हर एक पर ₹0, ₹500 या ₹1,000 मिलते हैं।',sc4:'यह पक्का कब होता है?',sc4p:'महीना खत्म होने के कुछ दिन बाद, क्योंकि बाइक 7 दिन के अंदर वापस आ सकती है।',
+  spP:'यह टैब सिर्फ़ एडमिन देखते हैं। हर पैमाने पर ₹0, ₹500 या ₹1,000 मिलते हैं।'});
 let ROLE=LOCAL_PREVIEW&&VIEW_SM?'sm':'tech', CAN_SWITCH=false, ROLE_SEQ=0;
 function drawSecs(){const el=document.getElementById('secs'),on=CAN_SWITCH;el.style.display=on?'flex':'none';
   el.innerHTML=on?['tech','sm','sk'].map(r=>`<button type="button" class="${r===ROLE?'on':''}" aria-pressed="${r===ROLE}" onclick="setRole('${r}')">${esc(t('sec_'+r))}</button>`).join(''):'';
@@ -697,18 +730,22 @@ function top3Html(b){const x=b.top3;
    x.cities.map(c=>`<div class="card"><h3>${esc(c.city)}</h3>${c.rows.length?`<ul class="list">${c.rows.map((r,i)=>`<li><div class="rowl"><span class="rank ${i===0?'r1':''}">${i+1}</span><div class="l"><b>${esc(r.name)}</b><small>${esc(r.hub)}</small></div></div><div class="r">+${num(r.ppd_above,1)}<small>${esc(t('ppdAbove'))}</small></div></li>`).join('')}</ul>`:`<div class="empty">${esc(t('noneAbove'))}</div>`}</div>`).join('');}
 
 /* Service manager: city scorecard, five metrics, this month's bars; every SM of the city gets the same. */
+const smFmt=(m,v)=>v==null?'—':m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
+function smNext(m){if(m.value==null)return '';if(m.pay===1000)return t('smTop');const aim=m.pay===500?m.s1000:m.s500,r=m.pay===500?'₹1,000':'₹500';
+  const gap=m.dir==='low'?m.value-aim:aim-m.value;if(gap<=0)return m.key==='B2'?t('smNxOld',{v:smFmt(m,m.p98bar),n:smFmt(m,m.p98)}):'';
+  const two=v=>num(v,2)+(m.unit==='%'?'%':m.unit==='d'?' '+t('days'):'');
+  return t('smNx',{r,n:smFmt(m,m.value)===smFmt(m,aim)?two(m.value):smFmt(m,m.value),g:t(m.dir==='low'?'smLow':'smHigh',{v:smFmt(m,aim)})});}
+function smCard(m){const lim=v=>t(m.dir==='low'?'smLow':'smHigh',{v:smFmt(m,v)});
+  const res=m.value==null?esc(t('smNo')):esc(t('r_'+m.key)).replace('{v}',`<b>${esc(m.unit==='pts'&&LANG==='hi'?t('smPts',{v:num(m.value,1)}):smFmt(m,m.value))}</b>`);
+  const lv=(p,txt)=>`<div class="${m.pay===p?'on':''}"><b>${rupees(p)}</b>${esc(txt)}</div>`;
+  return `<div class="card smq ${m.pay===1000?'full':m.pay===500?'half':''}"><div class="top2"><b>${esc(t('m_'+m.key))}</b><span class="amt">${rupees(m.pay)}</span></div>
+    <div class="res">${res}</div><div class="lv">${lv(0,t('smElse'))}${lv(500,lim(m.s500))}${lv(1000,lim(m.s1000)+(m.key==='B2'?' '+t('smOld',{v:smFmt(m,m.p98bar)}):''))}</div>
+    ${m.value==null?'':`<div class="nx">${esc(smNext(m))}</div>`}<details><summary>${esc(t('smHow'))}</summary>${esc(t('sc_'+m.key))}</details></div>`;}
 function cityHtml(b){const s=b.sm;const ms=s.metrics.map(m=>({...m,pay:smPay(m)}));const per=ms.reduce((a,m)=>a+m.pay,0);
-  const fmt=(m,v)=>v==null?'—':m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
-  const barTxt=(m,v)=>(m.dir==='low'?'≤ ':'≥ ')+fmt(m,v);
-  const head=s.hub?`${esc(t('hubT'))} · ${esc(s.hub)}`:`${esc(t('cityT'))} · ${esc(s.city)}`;
-  const intro=s.hub?t('hubP',{h:s.hub,c:s.city,w:s.window}):t('cityP',{n:s.sms,w:s.window});
-  return `<div class="card hero"><h3>${head} ${s.provisional===false||/^Final/.test(s.note||'')?`<span class="tag final">${esc(t('final'))}</span>`:`<span class="tag prov">${esc(t('monthToDate'))}</span>`}</h3>
-    <div class="big"><b>${rupees(per)}</b><span>${esc(s.hub?t('perYou'):t('perSm'))} / ₹5,000</span></div>
-    <div class="note">${esc(intro)}</div>${s.note?`<div class="note" style="margin-top:4px">${esc(s.note)}</div>`:''}</div>
-   <div class="card">${ms.map(m=>`<div class="met"><div class="mh"><b>${esc(t('m_'+m.key))}</b><span class="earn ${m.pay?'p':'z'}">${rupees(m.pay)}</span></div>
-     <div class="mv">${esc(fmt(m,m.value))}${m.key==='B2'&&m.p98!=null?` <small style="font-size:.75rem;color:var(--muted);font-weight:600">P98 ${num(m.p98,1)} (≤ ${num(m.p98bar)})</small>`:''}</div>
-     <div class="bars"><span class="${m.pay>=500?'hit':''}">₹500: ${esc(barTxt(m,m.s500))}</span><span class="${m.pay>=1000?'hit':''}">₹1,000: ${esc(barTxt(m,m.s1000))}${m.key==='B2'?esc(' + P98 ≤ '+num(m.p98bar)):''}</span></div>
-     <div class="note" style="margin-top:4px">${esc(t('mh_'+m.key))}</div></div>`).join('')}</div>`+rosterHtml(b);}
+  const fin=s.provisional===false||/^Final/.test(s.note||'');
+  return `<div class="card hero"><h3>${esc(t('smWhen',{h:s.hub||s.city,w:s.window||''}))} <span class="tag ${fin?'final':'prov'}">${esc(t(fin?'final':'monthToDate'))}</span></h3>
+    <div style="font-size:1.5rem;font-weight:800;line-height:1.25">${esc(t('smEarn',{a:rupees(per)}))}</div><div class="note" style="font-size:.88rem">${esc(t('smReach',{n:ms.filter(m=>m.pay>0).length}))}</div>
+    ${s.note?`<details><summary>${esc(t('smAbout'))}</summary>${esc(s.note)}</details>`:''}</div>`+ms.map(smCard).join('');}
 /* Service manager: how the city amount is worked out, step by step, with this month's numbers (17 Nov, Shivani). Same rules as smPay / 04_sm_scorecard.sql. */
 /* 18 Dec (Shivani): All payouts, admin only. Every hub's 5 measures and amount, with the service manager's name, city totals and the grand total.
    Live: one incentive_v2_sm_bundle call per hub (the function gives sm_hubs and other hubs only to admins). Laptop: _local/real_all.json sm_hub + roster. */
@@ -726,7 +763,7 @@ function smPayAllHtml(b){let rows;
   rows=rows.map(r=>{const pays=KEYS.map(k=>{const m=r.metrics.find(x=>x.key===k);return m?smPay(m):0;});return {...r,pays,tot:pays.reduce((a,v)=>a+v,0)};});
   const grand=rows.reduce((a,r)=>a+r.tot,0),mon=(rows[0]&&rows[0].month)||b.month,allFinal=rows.length&&rows.filter(r=>r.metrics.some(m=>m.value!=null)).every(r=>r.final);   /* hubs with no data (no note) don't stop the Final tag */
   const cell=v=>`<td style="text-align:right">${v?rupees(v):'<span style="color:#94A3B8">0</span>'}</td>`;
-  const th=`<tr><th>${esc(t('spHub'))}</th><th>${esc(t('spName'))}</th>${KEYS.map(k=>`<th style="text-align:right">${k}</th>`).join('')}<th style="text-align:right">${esc(t('spTot'))}</th></tr>`;
+  const th=`<tr><th>${esc(t('spHub'))}</th><th>${esc(t('spName'))}</th>${KEYS.map(k=>`<th style="text-align:right;white-space:normal;max-width:92px">${esc(t('m_'+k))}</th>`).join('')}<th style="text-align:right">${esc(t('spTot'))}</th></tr>`;
   const body=['Bangalore','NCR','Hyderabad','Mumbai'].map(c=>{const rs=rows.filter(r=>r.city===c).sort((x,y)=>y.tot-x.tot||(x.hub<y.hub?-1:1));if(!rs.length)return '';
     const ct=rs.reduce((a,r)=>a+r.tot,0);
     return `<tr><td colspan="7" style="font-weight:800;padding-top:12px">${esc(c)}</td><td style="text-align:right;font-weight:800;padding-top:12px">${rupees(ct)}</td></tr>`+
@@ -737,22 +774,16 @@ function smPayAllHtml(b){let rows;
 function smCalcHtml(b){const s=b.sm;const ms=(s.metrics||[]).map(m=>({...m,pay:smPay(m)}));const per=ms.reduce((a,m)=>a+m.pay,0);
   const fmt=(m,v)=>v==null?'—':m.unit==='%'?pct(v):m.unit==='d'?num(v,1)+' '+t('days'):num(v,1);
   const bar=(m,v)=>(m.dir==='low'?'≤ ':'≥ ')+fmt(m,v);
-  const one=m=>`<div class="met"><div class="mh"><b>${esc(t('m_'+m.key))}</b><span class="earn ${m.pay?'p':'z'}">${rupees(m.pay)}</span></div>
-     <p class="note" style="margin:2px 0 6px">${esc(t('sc_'+m.key))}</p>
-     <div class="bars"><span>${esc(t('scThis'))}: <b>${esc(fmt(m,m.value))}</b>${m.key==='B2'&&m.p98!=null?esc(' · P98 '+num(m.p98,1)):''}</span><span class="${m.pay>=500?'hit':''}">₹500: ${esc(bar(m,m.s500))}</span><span class="${m.pay>=1000?'hit':''}">₹1,000: ${esc(bar(m,m.s1000))}${m.key==='B2'?esc(' + P98 ≤ '+num(m.p98bar)):''}</span></div></div>`;
+  const one=m=>`<div class="met"><div class="mh"><b>${esc(t('m_'+m.key))}</b></div><p class="note" style="margin:2px 0 6px;font-size:.82rem">${esc(t('sc_'+m.key))}</p>
+     <div class="bars"><span>₹500: ${esc(t(m.dir==='low'?'smLow':'smHigh',{v:smFmt(m,m.s500)}))}</span><span>₹1,000: ${esc(t(m.dir==='low'?'smLow':'smHigh',{v:smFmt(m,m.s1000)}))}${m.key==='B2'?esc(' '+t('smOld',{v:smFmt(m,m.p98bar)})):''}</span></div></div>`;
   return `<div class="card">${stepHtml(1,t('sc1'),s.hub?t('sc1pHub',{w:s.window||'',h:s.hub,c:s.city}):t('sc1p',{w:s.window||'',c:s.city,n:s.sms}),'')}</div>
    <div class="card">${stepHtml(2,t('sc2'),t('sc2p'),ms.map(one).join(''))}</div>
    <div class="card">${stepHtml(3,t('sc3'),t('sc3p'),ms.map(m=>`<div class="sum" style="font-weight:500"><span>${esc(t('m_'+m.key))}</span><span>${rupees(m.pay)}</span></div>`).join('')+`<div class="sum"><span>${esc(t('total'))}</span><span>${rupees(per)} / ₹5,000</span></div>`)}</div>
    <div class="card">${stepHtml(4,t('sc4'),t('sc4p'),s.note?`<p class="note">${esc(s.note)}</p>`:'')}</div>`;}
-/* People of the city from Zimyo (laptop real-data mode only): who gets the city amount, and store keepers, with days present. */
-function rosterHtml(b){if(!b.roster||!b.roster.length)return '';const sm=b.roster.filter(x=>x.role==='Service manager').length;
-  return `<div class="card"><h3>${esc(t('rosterT'))} <span class="tag final">Zimyo · ${esc(b.rosterDays)}</span></h3><p class="note" style="margin:0 0 6px">${esc(t('rosterP',{n:sm}))}</p>`+
-   `<ul class="list">${b.roster.map(x=>`<li><div class="l"><b>${esc(x.name)}</b><small>${esc(x.role)} · ${esc(x.hub||'—')}</small></div><div class="r">${num(x.days_present,1)}<small>${esc(t('daysPresent'))} / ${x.days}</small></div></li>`).join('')}</ul></div>`;}
-
 /* Bikes in the workshop over 5 days, per hub, oldest first (from the nightly snapshot 05 + the live queue). */
 function workshopHtml(b){const x=b.workshop;const hubs=[...x.hubs].sort((a,c)=>c.over5-a.over5);
-  return `<div class="card"><h3>${esc(t('wsT'))}</h3><ul class="list">${hubs.map(h=>`<li><div class="l"><b>${esc(h.hub)}</b><small>${esc(t('wsHub',{b:h.bikes,p:num(h.p90,1)}))}</small></div><div class="r ${h.over5>=10?'no':''}">${h.over5}<small>${esc(t('over5'))}</small></div></li>`).join('')}</ul></div>
-   <div class="card"><h3>${esc(t('wsList'))}</h3><ul class="list">${[...x.bikes].sort((a,c)=>c.days-a.days).map(k=>`<li><div class="l"><b>${esc(k.reg)}</b><small>${esc(k.hub)} · ${esc(k.jc)}</small></div><div class="r">${num(k.days,1)}<small>${esc(t('days'))}</small></div></li>`).join('')}</ul>
+  return `<div class="card"><h3>${esc(t('wsT'))}</h3><ul class="list">${hubs.map(h=>`<li><div class="l"><b>${esc(h.hub)}</b><small>${esc(t('wsHub',{b:h.bikes,p:num(h.p90,1)}))}</small></div><div class="r ${h.over5>=10?'no':''}">${h.over5}<small>${esc(t('over5'))}</small></div></li>`).join('')}</ul>${hubs.length?'':`<p class="note" style="font-size:.88rem">${esc(t('wsNone'))}</p>`}</div>
+   <div class="card"><h3>${esc(t('wsList'))}</h3><ul class="list">${[...x.bikes].sort((a,c)=>c.days-a.days).map(k=>`<li><div class="l"><b>${esc(k.reg)}</b><small>${esc(k.hub)} · ${esc(k.jc)}</small></div><div class="r">${num(k.days,1)}<small>${esc(t('days'))}</small></div></li>`).join('')}</ul>${x.bikes.length?'':`<p class="note" style="font-size:.88rem">${esc(t('wsNoOld'))}</p>`}
    <p class="note">${esc(t('wsNote'))}${x.as_of?esc(' · '+x.as_of+' IST'):''}</p></div>`;}
 
 /* Service manager: own city's hubs and technicians (SM sees own city, approved 5 Nov). */
